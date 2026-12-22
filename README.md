@@ -11,9 +11,9 @@ Standalone **BYOK (Bring Your Own Key)** Android AI workspace (`com.alam.antigra
 
 ## Download & Install
 
-- **Latest Signed APK:** [**Antigravity-v1.0.2.apk**](https://github.com/Vrbx84/AntigravityApp/releases/download/v1.0.2/Antigravity-v1.0.2.apk) (`6.91 MB` / `7,243,162` bytes)
-- **Release Page:** https://github.com/Vrbx84/AntigravityApp/releases/tag/v1.0.2
-- **SHA-256:** `0c127fd2723eb47e41c8df1fdc51ba79c2ca6db6b93e901f16c345b7955b5adc`
+- **Latest Signed APK:** [**Antigravity-v1.0.3.apk**](https://github.com/Vrbx84/AntigravityApp/releases/download/v1.0.3/Antigravity-v1.0.3.apk) (`6.99 MB` / `7,325,318` bytes)
+- **Release Page:** https://github.com/Vrbx84/AntigravityApp/releases/tag/v1.0.3
+- **SHA-256:** `108d844780e0c8f14dd577c3cbeca5aaa6ab1fc77b66bdf7b0a93f15bcef45bb`
 - **Package ID:** `com.alam.antigravity` *(separate from `com.agy` — no conflict)*
 - **In-Place Updates:** Signed with permanent release keystore secrets via `assembleRelease`; future updates install directly over `v1.0.1`+ preserving your encrypted keys and chats.
 
@@ -27,13 +27,13 @@ Standalone **BYOK (Bring Your Own Key)** Android AI workspace (`com.alam.antigra
 |---|---|
 | OS | Android 8.0+ (`minSdk = 26`, `targetSdk = 35`) |
 | Architecture | `arm64-v8a` |
-| APK Size | ~`6.91 MB` |
+| APK Size | ~`6.99 MB` |
 | Storage | ~`30 MB` app + project workspace files |
 | API Keys | Bring your own (OpenRouter, NVIDIA NIM, Gemini, Claude, OpenAI, Groq, DeepSeek, Ollama localhost, or Custom) |
 
 ---
 
-## Features (`v1.0.2` — Phase 1 & Phase 2 Live)
+## Features (`v1.0.3` — Phase 1, Phase 2 & Phase 3 Live)
 
 ### Multi-Provider BYOK Hub (`Models & Usage`)
 - **9 one-tap presets:** **OpenRouter**, **NVIDIA NIM**, **Google Gemini**, **Anthropic Claude**, **OpenAI**, **Groq**, **DeepSeek**, **Ollama (Localhost)**, and **Custom Endpoint**.
@@ -70,7 +70,14 @@ Standalone **BYOK (Bring Your Own Key)** Android AI workspace (`com.alam.antigra
 
 ---
 
-## Security, Permissions & Privacy
+### Phase 3 Ecosystem & Persistence (NEW in `v1.0.3`)
+- **SQLite DB v2 Persistence:** File diffs, artifacts, tool traces, voice call transcripts, MCP servers, and automation run history now survive app restarts (`CREATE TABLE IF NOT EXISTS` migration preserves all existing chats & providers).
+- **MCP Streamable HTTP Client (`McpClientManager`):** Zero-dependency JSON-RPC 2.0 + SSE client (`initialize` → `notifications/initialized` → `tools/list` → `tools/call`) with `Mcp-Session-Id` tracking, Keystore-encrypted Bearer tokens, 3 presets (`OpenRouter MCP`, `Localhost MCP`, `Custom`), and approval-gated `mcp__<server>__<tool>` agent tools.
+- **3-Backend Shell Bridge + Terminal Console:** `Sandbox sh` (built-in workspace shell), `Termux` (`RUN_COMMAND` intent), and optional `Shizuku rish` (`rish -n -T 15 -c`), plus a full `TerminalScreen` (`/terminal`, quick chips, exit code/duration, copy). Agent `run_shell` is OFF by default and requires confirmation in both `REVIEW` and `AUTO` modes.
+- **Scheduled Background Automations:** Native Android `JobScheduler` + `AutomationJobService` (reboot-safe, `15m / 1h / 6h / 12h / 24h` intervals), strictly read-only unattended execution (auto-denies file/shell/MCP writes), run history linked to generated conversations, and Android completion notifications (`POST_NOTIFICATIONS`).
+- **Keystore-Encrypted Network Secrets:** Network Secrets are stored as AES-256-GCM blobs in `AndroidKeyStore` (existing plaintext secrets auto-migrate on launch) and are strictly isolated from shell environments and JSON backups.
+
+### Security, Permissions & Privacy
 
 | Item | Detail |
 |---|---|
@@ -78,7 +85,7 @@ Standalone **BYOK (Bring Your Own Key)** Android AI workspace (`com.alam.antigra
 | Key Exposure | Masked in UI (`sk-or-••••1234`), never logged, always excluded from JSON backup exports |
 | Cloud Backup | `android:allowBackup="false"` |
 | Network Security | `android:usesCleartextTraffic="false"` (loopback-only cleartext allowed for `localhost`, `127.0.0.1`, `10.0.2.2` Ollama/vLLM) |
-| Permissions | `INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO` *(optional, runtime-prompted for Voice only)* |
+| Permissions | `INTERNET`, `ACCESS_NETWORK_STATE`, `RECORD_AUDIO` *(optional, Voice)*, `POST_NOTIFICATIONS` *(optional, Automations)*, `RECEIVE_BOOT_COMPLETED` *(scheduled jobs)*, `com.termux.permission.RUN_COMMAND` *(optional Termux bridge)* |
 | Prohibited Permissions | No `READ_SMS`, no `CALL_PHONE`, no `REQUEST_INSTALL_PACKAGES`, no `AccessibilityService` |
 
 ---
@@ -100,11 +107,16 @@ cd AntigravityApp
 
 ```text
 app/src/main/java/com/alam/antigravity/
-├── AntigravityApplication.kt         # App singletons (vault, db, settings, router, workspace, agent)
+├── AntigravityApplication.kt         # App singletons (vault, db, settings, router, workspace, shell, mcp, agent)
 ├── data/
-│   ├── security/KeystoreVault.kt     # AndroidKeyStore AES-256-GCM encrypted API key vault
-│   ├── db/AppDatabase.kt             # Zero-KSP SQLite DB (projects, chats, messages, providers, usage)
-│   └── prefs/AppSettings.kt          # Preferences, slots, plugins, skills, automations, env vars
+│   ├── security/KeystoreVault.kt     # AndroidKeyStore AES-256-GCM vault (API keys, MCP tokens, Network Secrets)
+│   ├── db/AppDatabase.kt             # Zero-KSP SQLite DB v2 (projects, chats, diffs, artifacts, traces, transcripts, MCP, runs)
+│   └── prefs/AppSettings.kt          # Preferences, slots, plugins, shell, skills, automations, env vars
+├── mcp/
+│   └── McpClientManager.kt           # Streamable HTTP MCP client (JSON-RPC 2.0 + SSE + Keystore auth)
+├── automation/
+│   ├── AutomationScheduler.kt        # JobScheduler periodic cron + read-only AutomationJobService
+│   └── NotificationHelper.kt         # Android notification channel + completion alerts
 ├── llm/
 │   ├── LlmModels.kt                  # Protocols, presets, models, records, stream events
 │   ├── StreamEngine.kt               # 3-protocol SSE streaming + Cloud WAV STT
@@ -112,28 +124,28 @@ app/src/main/java/com/alam/antigravity/
 │   └── ProviderRouter.kt             # Slot routing, failover, ping, STT provider selector
 ├── agent/
 │   ├── WorkspaceStore.kt             # Sandboxed file tools + unified diff engine
+│   ├── ShellBridge.kt                # 3-backend zero-root shell (Sandbox sh / Termux / Shizuku rish)
 │   ├── WebTools.kt                   # DuckDuckGo Lite + Jina reader (<tool_data> guard)
-│   └── AgentEngine.kt                # Universal <tool_call> ReAct loop + ApprovalGate
+│   └── AgentEngine.kt                # Universal <tool_call> ReAct loop (files/web/shell/MCP) + ApprovalGate
 ├── voice/
 │   ├── ContinuousVadRecorder.kt      # Zero-beep 16kHz mono AudioRecord VAD (500ms pre-roll)
 │   └── AntigravityVoiceEngine.kt     # Tap Dictation + Live Voice Chat + TTS
 └── ui/
     ├── MainActivity.kt               # Edge-to-edge host, permission/file launchers, dialogs
-    ├── AntigravityViewModel.kt       # StateFlow orchestrator & agent/voice bridges
+    ├── AntigravityViewModel.kt       # StateFlow orchestrator & DB v2 / MCP / Shell / Scheduler bridges
     ├── theme/GlassTheme.kt           # 5 Liquid Glass themes (#070708 + #2F71E3)
     ├── components/                   # Icons, MarkdownView, ComposerBar, LiveVoiceCard, DiffCards
-    └── screens/                      # HomeScreen, ChatScreen, ModelsUsageScreen, HubScreens, SettingsScreen
+    └── screens/                      # HomeScreen, ChatScreen, ModelsUsageScreen, HubScreens, TerminalScreen, SettingsScreen
 ```
 
 ---
 
-## Roadmap (Phase 3)
+## Roadmap (Phase 4 — Optional)
 
-- Persistent SQLite storage for file diffs, artifacts, and voice call transcripts across restarts.
-- **MCP Client** (Streamable HTTP) for remote/local MCP servers.
-- Optional **Shizuku (`rish`) / Termux `RUN_COMMAND`** shell bridge + Terminal screen.
-- Background scheduled **Automations** via Android `WorkManager`.
-- Optional offline **LiteRT-LM** Gemma fallback.
+- Multi-agent `SubagentRunner` (parallel researcher/coder sub-tasks routed to `FAST`/`CODER` slots).
+- Optional offline **LiteRT-LM** Gemma model flavor (`gemma-4-E4B-it.litertlm`).
+- Native bidirectional WebRTC / Gemini Live API audio streaming.
+- Encrypted QR/file config export/import.
 
 ---
 
