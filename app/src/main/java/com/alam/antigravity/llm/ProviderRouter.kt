@@ -1,154 +1,187 @@
 package com.alam.antigravity.llm
 
 import com.alam.antigravity.data.db.AppDatabase
-import com.alam.antigravity.data.prefs.SettingsStore
-import com.alam.antigravity.data.security.TinkVault
+import com.alam.antigravity.data.prefs.AppSettings
+import com.alam.antigravity.data.security.KeystoreVault
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 
 /**
- * ProviderRouter - Multi-provider routing with slot binding and auto-failover
- * Slots: MAIN, CODER, FAST, VISION, SUMMARIZER
+ * Orchestrates multi-provider BYOK routing, Model Slot binding, auto-failover,
+ * live /models discovery, ping checks, and SQLite usage/latency logging.
  */
 class ProviderRouter(
     private val db: AppDatabase,
-    private val settingsStore: SettingsStore,
-    private val tinkVault: TinkVault,
-    private val adapters: Map<String, LlmAdapter>,
-    private val modelDiscovery: ModelDiscovery
+    private val vault: KeystoreVault,
+    private val settings: AppSettings,
+    private val engine: StreamEngine = StreamEngine(),
+    private val discovery: ModelDiscovery = ModelDiscovery()
 ) {
+    fun cancelActive() = engine.cancelActive()
 
-    private val _slotConfigs = MutableStateFlow<Map<SlotName, SlotConfig>>(emptyMap())
-    val slotConfigs = _slotConfigs.asStateFlow()
-
-    private val _activeAdapter = MutableStateFlow<LlmAdapter?>(null)
-    val activeAdapter = _activeAdapter.asStateFlow()
-
-    private val _currentSlot = MutableStateFlow<SlotName>(SlotName.MAIN)
-    val currentSlot = _currentSlot.asStateFlow()
-
-    init {
-        loadSlots()
-        observeSettings()
+    fun isProviderReady(provider: ProviderConfig): Boolean {
+        if (!provider.enabled || provider.selectedModel.isBlank()) return false
+        return !provider.requiresKey || vault.hasKey(provider.id)
     }
 
-    /** Initialize slot configurations from settings */
-    private fun loadSlots() {
-        val slots = SlotName.values().associateWith { slot ->
-            SlotConfig(slot, null, null, true)
+    fun resolveCandidateChain(
+        slot: ModelSlot,
+        explicitProviderId: String? = null,
+        explicitModelId: String? = null
+    ): List<Pair<ProviderConfig, String>> {
+        val providers = db.getProviders().filter { it.enabled }
+        val ready = providers.filter { !it.requiresKey || vault.hasKey(it.id) }
+        val chain = LinkedHashMap<String, Pair<ProviderConfig, String>>()
+
+        fun push(p: ProviderConfig?, m: String?) {
+            if (p == null) return
+            val model = m?.trim().orEmpty().ifBlank { p.selectedModel.trim() }
+            if (model.isBlank()) return
+            if (p.requiresKey && !vault.hasKey(p.id)) return
+            chain.putIfAbsent(p.id, p to model)
         }
-        _slotConfigs.value = slots
-    }
 
-    /** Observe settings for slot changes */
-    private fun observeSettings() {
-        // SettingsStore activeSlotsJson flow will update slots
-    }
-
-    /** Get adapter for current slot */
-    fun getAdapterForSlot(slot: SlotName): LlmAdapter? {
-        val config = _slotConfigs.value[slot]
-        config?.let { slotConfig ->
-            slotConfig.providerId?.let { providerId ->
-                return adapters[providerId]
-            }
+        if (!explicitProviderId.isNullOrBlank()) {
+            push(ready.firstOrNull { it.id == explicitProviderId }, explicitModelId)
         }
-        // Fallback: first configured adapter
-        return adapters.values.firstOrNull { it.isConfigured() }
-    }
 
-    /** Get adapter for specific provider/model */
-    fun getAdapter(providerId: String, modelId: String): LlmAdapter? {
-        return adapters[providerId]?.also { adapter ->
-            if (adapter.isConfigured()) {
-                _activeAdapter.value = adapter
-            }
+        settings.parseSlot(slot)?.let { (slotProviderId, slotModelId) ->
+            push(ready.firstOrNull { it.id == slotProviderId }, slotModelId)
         }
-    }
 
-    /** Set active slot */
-    fun setActiveSlot(slot: SlotName) {
-        _currentSlot.value = slot
-        val adapter = getAdapterForSlot(slot)
-        _activeAdapter.value = adapter
-    }
-
-    /** Bind a provider/model to a slot */
-    suspend fun bindSlot(slot: SlotName, providerId: String, modelId: String, isAuto: Boolean = true) {
-        val config = SlotConfig(slot, providerId, modelId, isAuto)
-        _slotConfigs.value = _slotConfigs.value + (slot to config)
-        persistSlot(config)
-        if (slot == _currentSlot.value) {
-            _activeAdapter.value = adapters[providerId]
-        }
-    }
-
-    /** Auto-failover chain for a slot */
-    suspend fun getFailoverChain(slot: SlotName): List<LlmAdapter> {
-        val config = _slotConfigs.value[slot]
-        val primary = config?.providerId?.let { adapters[it] } ?: run {
-            adapters.values.firstOrNull { it.isConfigured() }
-        }
-        val fallbacks = adapters.values
-            .filter { it.isConfigured() && it != primary }
-            .sortedByDescending { it.providerId } // Simple priority for now
-        return (primary?.let { listOf(it) } ?: emptyList()) + fallbacks
-    }
-
-    /** Execute with auto-failover */
-    suspend fun <T> executeWithFailover(slot: SlotName, block: (LlmAdapter) -> Result<T>): Result<T> {
-        val chain = getFailoverChain(slot)
-        var lastError: Throwable? = null
-        
-        for (adapter in chain) {
-            val result = block(adapter)
-            if (result is Result.Success) {
-                return result
+        // Priority-ordered failover chain across remaining configured providers
+        ready.sortedByDescending { it.priority }.forEach { p ->
+            if (slot == ModelSlot.VISION) {
+                val visionModel = p.cachedModels.firstOrNull { it.supportsVision }?.id
+                if (visionModel != null) push(p, visionModel)
             } else {
-                lastError = result.error
-                // Check if error is retryable (429, 5xx, timeout)
-                if (isRetryableError(result.error)) {
-                    continue // Try next in chain
-                } else {
-                    return result // Non-retryable, return error
-                }
+                push(p, p.selectedModel)
             }
         }
-        return Result.Failure(lastError ?: IllegalStateException("No available adapters"))
+
+        return chain.values.toList()
     }
 
-    private fun isRetryableError(error: Throwable): Boolean {
-        val msg = error.message?.lowercase() ?: ""
-        return msg.contains("429") || msg.contains("rate limit") || 
-               msg.contains("500") || msg.contains("502") || msg.contains("503") || msg.contains("504") ||
-               msg.contains("timeout") || msg.contains("timed out")
-    }
-
-    private suspend fun persistSlot(config: SlotConfig) {
-        withContext(Dispatchers.IO) {
-            val json = Json.encodeToString(config)
-            db.settingDao().insert(SettingEntity("slot_${config.slotName.name}", json))
+    suspend fun streamWithFailover(
+        slot: ModelSlot,
+        messages: List<MessageRecord>,
+        explicitProviderId: String? = null,
+        explicitModelId: String? = null,
+        onTargetSelected: (ProviderConfig, String) -> Unit = { _, _ -> },
+        onResetPartial: () -> Unit = {},
+        onDelta: (String) -> Unit,
+        onReasoning: (String) -> Unit = {}
+    ): StreamUpdate = withContext(Dispatchers.IO) {
+        val candidates = resolveCandidateChain(slot, explicitProviderId, explicitModelId)
+        if (candidates.isEmpty()) {
+            return@withContext StreamUpdate.Failed(
+                "No ready provider configured. Open Settings → Models & Usage to add an API key and select a model."
+            )
         }
-    }
 
-    /** Get all available models for UI */
-    fun getAllAvailableModels(): List<Pair<String, ModelInfo>> {
-        return modelDiscovery.getAllCachedModels().flatMap { (providerId, models) ->
-            models.map { model -> providerId to model }
+        val sysPrompt = settings.state.value.systemPrompt
+        var lastFailure: StreamUpdate.Failed? = null
+
+        for ((index, target) in candidates.withIndex()) {
+            val (provider, modelId) = target
+            val apiKey = if (provider.requiresKey) vault.getKey(provider.id) else null
+            if (index > 0) onResetPartial()
+            onTargetSelected(provider, modelId)
+
+            val result = engine.stream(
+                provider = provider,
+                modelId = modelId,
+                apiKey = apiKey,
+                systemPrompt = sysPrompt,
+                messages = messages,
+                onDelta = onDelta,
+                onReasoning = onReasoning
+            )
+
+            when (result) {
+                is StreamUpdate.Completed -> {
+                    db.recordProviderStats(
+                        providerId = provider.id,
+                        latencyMs = result.latencyMs,
+                        promptTokens = result.promptTokens,
+                        completionTokens = result.completionTokens,
+                        errorText = ""
+                    )
+                    db.insertUsageLog(
+                        UsageLogRecord(
+                            providerId = provider.id,
+                            providerName = provider.displayName,
+                            modelId = modelId,
+                            promptTokens = result.promptTokens,
+                            completionTokens = result.completionTokens,
+                            latencyMs = result.latencyMs,
+                            success = true
+                        )
+                    )
+                    return@withContext result
+                }
+                is StreamUpdate.Failed -> {
+                    db.recordProviderStats(
+                        providerId = provider.id,
+                        latencyMs = 0L,
+                        promptTokens = 0,
+                        completionTokens = 0,
+                        errorText = result.message
+                    )
+                    db.insertUsageLog(
+                        UsageLogRecord(
+                            providerId = provider.id,
+                            providerName = provider.displayName,
+                            modelId = modelId,
+                            promptTokens = 0,
+                            completionTokens = 0,
+                            latencyMs = 0L,
+                            success = false,
+                            errorSummary = result.message.take(240)
+                        )
+                    )
+                    lastFailure = result
+                    val hasNext = index < candidates.lastIndex
+                    if (result.retryable && hasNext) {
+                        continue
+                    }
+                    return@withContext result
+                }
+                else -> Unit
+            }
         }
+
+        lastFailure ?: StreamUpdate.Failed("All providers failed.")
     }
 
-    /** Get models filtered by capability */
-    fun getModelsWithVision(): List<Pair<String, ModelInfo>> {
-        return getAllAvailableModels().filter { (_, model) -> model.supportsVision }
+    suspend fun testPing(provider: ProviderConfig): PingResult = withContext(Dispatchers.IO) {
+        val apiKey = if (provider.requiresKey) vault.getKey(provider.id) else null
+        val res = engine.ping(provider, provider.selectedModel, apiKey)
+        db.recordProviderStats(
+            providerId = provider.id,
+            latencyMs = if (res.success) res.latencyMs else 0L,
+            promptTokens = 0,
+            completionTokens = 0,
+            errorText = if (res.success) "" else res.message
+        )
+        res
     }
 
-    fun getModelsWithTools(): List<Pair<String, ModelInfo>> {
-        return getAllAvailableModels().filter { (_, model) -> model.supportsTools }
+    suspend fun fetchAndCacheModels(provider: ProviderConfig): ModelsFetchResult = withContext(Dispatchers.IO) {
+        val apiKey = if (provider.requiresKey) vault.getKey(provider.id) else null
+        val res = discovery.fetchModels(provider, apiKey)
+        if (res.success) {
+            val chosenModel = provider.selectedModel.ifBlank { res.models.firstOrNull()?.id.orEmpty() }
+            val updated = provider.copy(
+                cachedModels = res.models,
+                selectedModel = chosenModel,
+                lastModelsFetch = System.currentTimeMillis(),
+                lastError = ""
+            )
+            db.upsertProvider(updated)
+        } else {
+            db.upsertProvider(provider.copy(lastError = res.message))
+        }
+        res
     }
 }

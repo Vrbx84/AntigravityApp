@@ -1,15 +1,37 @@
 package com.alam.antigravity.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,296 +39,358 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.alam.antigravity.R
-import com.alam.antigravity.ui.theme.Glass
+import com.alam.antigravity.BuildConfig
+import com.alam.antigravity.data.prefs.AppSettings
+import com.alam.antigravity.data.prefs.SettingsSnapshot
+import com.alam.antigravity.ui.MainUiState
+import com.alam.antigravity.ui.components.IconKind
+import com.alam.antigravity.ui.components.VectorIcon
 import com.alam.antigravity.ui.theme.GlassCard
 import com.alam.antigravity.ui.theme.GlassPill
-import com.alam.antigravity.ui.theme.AntigravityTheme
-import kotlinx.coroutines.flow.collectAsStateWithLifecycle
-import org.koin.androidx.compose.getViewModel
+import com.alam.antigravity.ui.theme.GlassThemes
+import com.alam.antigravity.ui.theme.LocalGlassPalette
 
-/**
- * SettingsScreen - Liquid Glass themes, safety toggles, export/import config
- */
 @Composable
 fun SettingsScreen(
-    providerRouter: ProviderRouter = getViewModel(),
-    modifier: Modifier = Modifier
+    ui: MainUiState,
+    settingsSnapshot: SettingsSnapshot,
+    settings: AppSettings,
+    onBack: () -> Unit,
+    onOpenModels: () -> Unit,
+    onShowBanner: (String) -> Unit
 ) {
-    val themeName by providerRouter.settingsStore?.theme?.collectAsStateWithLifecycle() ?: "OBSIDIAN_DARK"
-    val safetyPolicy by providerRouter.settingsStore?.safetyPolicy?.collectAsStateWithLifecycle() ?: "REVIEW"
-    val fontSize by providerRouter.settingsStore?.fontSizeSp?.collectAsStateWithLifecycle() ?: 14f
-    val contrast by providerRouter.settingsStore?.contrast?.collectAsStateWithLifecycle() ?: "DEFAULT"
-    val chatLayout by providerRouter.settingsStore?.chatLayout?.collectAsStateWithLifecycle() ?: "KNOWLEDGE_WORK"
-    val hidePermissions by providerRouter.settingsStore?.hidePermissionsSelector?.collectAsStateWithLifecycle() ?: false
-    val hideVoice by providerRouter.settingsStore?.hideVoiceButton?.collectAsStateWithLifecycle() ?: false
-    val autoStopIdle by providerRouter.settingsStore?.autoStopIdleMin?.collectAsStateWithLifecycle() ?: 15
-    val holdWakeLock by providerRouter.settingsStore?.holdWakeLock?.collectAsStateWithLifecycle() ?: false
+    val p = LocalGlassPalette.current
+    val clipboard = LocalClipboardManager.current
+    var showBackupDialog by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var showPromptDialog by remember { mutableStateOf(false) }
+    var promptDraft by remember { mutableStateOf(settingsSnapshot.systemPrompt) }
 
-    AntigravityTheme(themeName = themeName) {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Preferences Section
-            SettingsSection(title = "Preferences", themeName = themeName) {
-                SettingsRow(
-                    title = "Theme",
-                    subtitle = "Visual appearance",
-                    themeName = themeName
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("OBSIDIAN_DARK", "CRYSTAL_LIGHT", "FROST_DARK").forEach { t ->
-                            GlassPill(
-                                themeName = themeName,
-                                selected = t == themeName,
-                                onClick = { providerRouter.settingsStore?.setTheme(t) }
-                            ) { Text(t.replace("_", " "), fontSize = 11.sp) }
-                        }
-                    }
-                }
-                
-                SettingsRow(
-                    title = "Contrast",
-                    subtitle = "Text contrast level",
-                    themeName = themeName
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("DEFAULT", "STRONG").forEach { c ->
-                            GlassPill(
-                                themeName = themeName,
-                                selected = c == contrast,
-                                onClick = { providerRouter.settingsStore?.setContrast(c) }
-                            ) { Text(c, fontSize = 11.sp) }
-                        }
-                    }
-                }
-                
-                SettingsRow(
-                    title = "Font Size",
-                    subtitle = "${fontSize.toInt()}sp",
-                    themeName = themeName
-                ) {
-                    androidx.compose.material3.Slider(
-                        value = fontSize,
-                        onValueChange = { providerRouter.settingsStore?.setFontSizeSp(it) },
-                        valueRange = 12f..20f,
-                        steps = 8
-                    )
-                }
-                
-                SettingsRow(
-                    title = "Chat Layout",
-                    subtitle = "Interface density",
-                    themeName = themeName
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("KNOWLEDGE_WORK", "SOFTWARE_ENGINEERING").forEach { l ->
-                            GlassPill(
-                                themeName = themeName,
-                                selected = l == chatLayout,
-                                onClick = { providerRouter.settingsStore?.setChatLayout(l) }
-                            ) { Text(l.replace("_", " "), fontSize = 11.sp) }
-                        }
-                    }
-                }
-                
-                SettingsToggle(
-                    title = "Hide Permissions Selector",
-                    subtitle = "Hide Turbo/Review/Auto pill in composer",
-                    checked = hidePermissions,
-                    onCheckedChange = { providerRouter.settingsStore?.setHidePermissionsSelector(it) },
-                    themeName = themeName
-                )
-                
-                SettingsToggle(
-                    title = "Hide Voice Mode Button",
-                    subtitle = "Hide live voice chat button",
-                    checked = hideVoice,
-                    onCheckedChange = { providerRouter.settingsStore?.setHideVoiceButton(it) },
-                    themeName = themeName
-                )
-            }
-            
-            // Agent Section
-            SettingsSection(title = "Agent", themeName = themeName) {
-                SettingsRow(
-                    title = "Safety Policy",
-                    subtitle = "Default permission behavior",
-                    themeName = themeName
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("TURBO", "REVIEW", "AUTO").forEach { p ->
-                            GlassPill(
-                                themeName = themeName,
-                                selected = p == safetyPolicy,
-                                onClick = { providerRouter.settingsStore?.setSafetyPolicy(p) }
-                            ) { Text(p, fontSize = 11.sp) }
-                        }
-                    }
-                }
-            }
-            
-            // Power & Background Section
-            SettingsSection(title = "Power & Background", themeName = themeName) {
-                SettingsRow(
-                    title = "Auto-Stop When Idle",
-                    subtitle = "${autoStopIdle} minutes",
-                    themeName = themeName
-                ) {
-                    androidx.compose.material3.Slider(
-                        value = autoStopIdle.toFloat(),
-                        onValueChange = { providerRouter.settingsStore?.setAutoStopIdleMin(it.toInt()) },
-                        valueRange = 5f..60f,
-                        steps = 11
-                    )
-                }
-                
-                SettingsToggle(
-                    title = "Hold CPU Wake Lock 24/7",
-                    subtitle = "Keep app alive in background",
-                    checked = holdWakeLock,
-                    onCheckedChange = { providerRouter.settingsStore?.setHoldWakeLock(it) },
-                    themeName = themeName
-                )
-            }
-            
-            // Data Section
-            SettingsSection(title = "Data & Backup", themeName = themeName) {
-                SettingsRow(
-                    title = "Export Config",
-                    subtitle = "Export settings (no API keys)",
-                    themeName = themeName,
-                    action = {
-                        Button(onClick = { /* TODO: Export */ }) {
-                            Text("Export", fontSize = 12.sp)
-                        }
-                    }
-                )
-                
-                SettingsRow(
-                    title = "Import Config",
-                    subtitle = "Import settings from file",
-                    themeName = themeName,
-                    action = {
-                        Button(onClick = { /* TODO: Import */ }) {
-                            Text("Import", fontSize = 12.sp)
-                        }
-                    }
-                )
-                
-                SettingsRow(
-                    title = "Backup & Restore",
-                    subtitle = "Full backup (conversations, skills, settings - no keys)",
-                    themeName = themeName,
-                    action = {
-                        Button(onClick = { /* TODO: Backup */ }) {
-                            Text("Backup", fontSize = 12.sp)
-                        }
-                    }
-                )
-            }
-            
-            // About
-            SettingsSection(title = "About", themeName = themeName) {
-                SettingsRow(
-                    title = "Version",
-                    subtitle = "1.0.0 (build 1)",
-                    themeName = themeName
-                ) {}
-                
-                SettingsRow(
-                    title = "Open Source",
-                    subtitle = "MIT License · GitHub",
-                    themeName = themeName,
-                    action = {
-                        Button(onClick = { /* TODO: Open GitHub */ }) {
-                            Text("View", fontSize = 12.sp)
-                        }
-                    }
-                )
-                
-                SettingsRow(
-                    title = "Report Issue",
-                    subtitle = "Bug report or feature request",
-                    themeName = themeName,
-                    action = {
-                        Button(onClick = { /* TODO: Open issue */ }) {
-                            Text("Report", fontSize = 12.sp)
-                        }
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun SettingsSection(
-    title: String,
-    themeName: String,
-    content: @Composable () -> Unit
-) {
-    GlassCard(themeName = themeName) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AntigravityTheme.colorScheme.primary)
-            androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(12.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-fun SettingsRow(
-    title: String,
-    subtitle: String,
-    themeName: String,
-    action: @Composable () -> Unit = {}
-) {
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(title, fontSize = 14.sp, color = AntigravityTheme.colorScheme.onSurface)
-                Text(subtitle, fontSize = 12.sp, color = AntigravityTheme.colorScheme.onSurfaceVariant)
-            }
-            action()
-        }
-    }
-}
-
-@Composable
-fun SettingsToggle(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    themeName: String
-) {
-    SettingsRow(
-        title = title,
-        subtitle = subtitle,
-        themeName = themeName
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(p.canvas)
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
-        androidx.compose.material3.Switch(
+        // Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(p.glassTop)
+                    .border(1.dp, p.glassBorder, CircleShape)
+                    .clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) {
+                VectorIcon(IconKind.BACK, p.textPrimary, size = 18.dp)
+            }
+            Text("Settings", color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // AGENT
+            item { GroupLabel("Agent") }
+            item {
+                GlassCard(cornerRadius = 16.dp, onClick = onOpenModels) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Models & Usage (BYOK Hub)", color = p.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                            Text("${ui.providers.size} providers · ${ui.storedKeyCount} encrypted keys", color = p.textSecondary, fontSize = 11.5.sp)
+                        }
+                        VectorIcon(IconKind.CHEVRON_RIGHT, p.textSecondary, size = 16.dp)
+                    }
+                }
+            }
+            item {
+                GlassCard(cornerRadius = 16.dp) {
+                    Text("Permissions Preset", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Applies to tool actions in Phase 2 (file edits, shell, MCP).", color = p.textSecondary, fontSize = 11.5.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("REVIEW", "AUTO", "TURBO").forEach { preset ->
+                            GlassPill(
+                                selected = settingsSnapshot.permissionPreset == preset,
+                                onClick = { settings.updatePermissionPreset(preset) }
+                            ) {
+                                Text(preset.lowercase().replaceFirstChar { it.uppercase() }, color = p.textPrimary, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                GlassCard(cornerRadius = 16.dp, onClick = {
+                    promptDraft = settingsSnapshot.systemPrompt
+                    showPromptDialog = true
+                }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("System Prompt", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(settingsSnapshot.systemPrompt.take(72) + if (settingsSnapshot.systemPrompt.length > 72) "…" else "", color = p.textSecondary, fontSize = 11.5.sp)
+                        }
+                        VectorIcon(IconKind.CHEVRON_RIGHT, p.textSecondary, size = 16.dp)
+                    }
+                }
+            }
+
+            // APPEARANCE
+            item { GroupLabel("Appearance") }
+            item {
+                GlassCard(cornerRadius = 16.dp) {
+                    Text("Liquid Glass Theme", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GlassThemes.all.forEach { t ->
+                            GlassPill(
+                                selected = settingsSnapshot.themeId == t.id,
+                                onClick = { settings.updateTheme(t.id) }
+                            ) {
+                                Text(t.label, color = p.textPrimary, fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Strong Border Contrast", color = p.textPrimary, fontSize = 13.5.sp)
+                        Switch(
+                            checked = settingsSnapshot.contrast == "STRONG",
+                            onCheckedChange = { settings.updateContrast(if (it) "STRONG" else "DEFAULT") },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = p.accent)
+                        )
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+                    Text("Font Size · ${settingsSnapshot.fontSizeSp.toInt()}sp", color = p.textPrimary, fontSize = 13.sp)
+                    Slider(
+                        value = settingsSnapshot.fontSizeSp,
+                        onValueChange = { settings.updateFontSize(it) },
+                        valueRange = 12f..18f,
+                        colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent)
+                    )
+                }
+            }
+
+            // GENERAL
+            item { GroupLabel("Preferences") }
+            item {
+                GlassCard(cornerRadius = 16.dp) {
+                    ToggleRow("Verbose Reasoning & Stats", settingsSnapshot.verboseSteps) {
+                        settings.updateVerboseSteps(it)
+                    }
+                    ToggleRow("Show Context & Model Indicator", settingsSnapshot.showContextIndicator) {
+                        settings.updateShowContextIndicator(it)
+                    }
+                    ToggleRow("Hide Permissions Pill in Composer", settingsSnapshot.hidePermissionsSelector) {
+                        settings.updateHidePermissionsSelector(it)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Language", color = p.textPrimary, fontSize = 13.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("AUTO", "EN", "HI", "HINGLISH").forEach { lang ->
+                            GlassPill(
+                                selected = settingsSnapshot.language == lang,
+                                onClick = { settings.updateLanguage(lang) }
+                            ) {
+                                Text(lang, color = p.textPrimary, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // SYSTEM & SECURITY
+            item { GroupLabel("Security & System") }
+            item {
+                GlassCard(cornerRadius = 16.dp) {
+                    Text("Security Vault", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "• Cipher: AES-256-GCM (Android Keystore)\n" +
+                            "• Hardware-backed: ${if (ui.hardwareBackedKeystore) "Yes" else "Software fallback"}\n" +
+                            "• allowBackup: false (excluded from cloud backups)\n" +
+                            "• HTTPS enforced globally (loopback allowed for Ollama)\n" +
+                            "• Zero raw key logging",
+                        color = p.textSecondary,
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    GlassPill(
+                        onClick = { showBackupDialog = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text("Export / Import Preferences JSON (No Keys)", color = p.textPrimary, fontSize = 11.5.sp)
+                    }
+                }
+            }
+            item {
+                GlassCard(cornerRadius = 16.dp) {
+                    Text("About Antigravity (BYOK)", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Package: ${BuildConfig.APPLICATION_ID}\n" +
+                            "Version: ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})\n" +
+                            "Separate from com.agy — runs safely side-by-side.",
+                        color = p.textSecondary,
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+    }
+
+    if (showPromptDialog) {
+        AlertDialog(
+            onDismissRequest = { showPromptDialog = false },
+            containerColor = p.surface,
+            title = { Text("System Prompt", color = p.textPrimary, fontWeight = FontWeight.SemiBold) },
+            text = {
+                OutlinedTextField(
+                    value = promptDraft,
+                    onValueChange = { promptDraft = it },
+                    minLines = 4,
+                    maxLines = 8,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = p.accent,
+                        unfocusedBorderColor = p.glassBorderStrong,
+                        focusedTextColor = p.textPrimary,
+                        unfocusedTextColor = p.textPrimary,
+                        cursorColor = p.accent
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        settings.updateSystemPrompt(promptDraft)
+                        showPromptDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent)
+                ) { Text("Save", color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPromptDialog = false }) { Text("Cancel", color = p.textSecondary) }
+            }
+        )
+    }
+
+    if (showBackupDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackupDialog = false },
+            containerColor = p.surface,
+            title = { Text("Preferences Backup (No Keys)", color = p.textPrimary, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassPill(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(settings.exportSafeJson()))
+                            onShowBanner("Preferences JSON copied (API keys excluded).")
+                        }
+                    ) {
+                        Text("Copy Export JSON", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    OutlinedTextField(
+                        value = importText,
+                        onValueChange = { importText = it },
+                        label = { Text("Paste JSON to restore") },
+                        minLines = 4,
+                        maxLines = 6,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.accent,
+                            unfocusedBorderColor = p.glassBorderStrong,
+                            focusedTextColor = p.textPrimary,
+                            unfocusedTextColor = p.textPrimary,
+                            cursorColor = p.accent
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val ok = settings.importSafeJson(importText)
+                        onShowBanner(if (ok) "Preferences restored." else "Invalid JSON format.")
+                        if (ok) {
+                            importText = ""
+                            showBackupDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = p.accent)
+                ) { Text("Restore", color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBackupDialog = false }) { Text("Close", color = p.textSecondary) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun GroupLabel(title: String) {
+    val p = LocalGlassPalette.current
+    Text(
+        text = title.uppercase(),
+        color = p.textSecondary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+    )
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val p = LocalGlassPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = p.textPrimary, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+        Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = androidx.compose.material3.SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF2F71E3),
-                checkedTrackColor = Color(0xFF2F71E3).copy(alpha = 0.3f),
-                uncheckedThumbColor = AntigravityTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = AntigravityTheme.colorScheme.outlineVariant
-            )
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = p.accent)
         )
     }
 }

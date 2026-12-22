@@ -1,155 +1,263 @@
 package com.alam.antigravity.llm
 
-import com.alam.antigravity.data.db.AppDatabase
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
-/**
- * ModelDiscovery - Fetches and caches models from all providers
- * Auto-detects vision/tools capabilities from /models response
- */
 class ModelDiscovery(
-    private val db: AppDatabase,
-    private val adapters: Map<String, LlmAdapter>
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
 ) {
-
-    private val _modelsCache = MutableStateFlow<Map<String, List<ModelInfo>>>(emptyMap())
-    val modelsCache: kotlinx.coroutines.flow.StateFlow<Map<String, List<ModelInfo>>> = _modelsCache
-
-    private val fetchJobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
-
-    /** Fetch models for a specific provider */
-    suspend fun fetchProviderModels(providerId: String): Result<List<ModelInfo>> {
-        val adapter = adapters[providerId] ?: return Result.Failure(IllegalArgumentException("Unknown provider: $providerId"))
-        
-        // Cancel any existing fetch for this provider
-        fetchJobs[providerId]?.cancel()
-        
-        return withContext(Dispatchers.IO) {
-            val result = adapter.fetchModels()
-            result.onSuccess { models ->
-                updateCache(providerId, models)
-                // Persist to DB
-                persistProviderModels(providerId, models)
-            }
-            result
+    fun fetchModels(provider: ProviderConfig, apiKey: String?): ModelsFetchResult {
+        val base = provider.normalizedBaseUrl()
+        if (base.isBlank() || base == "https://") {
+            return ModelsFetchResult(false, message = "Enter a valid Base URL first.")
+        }
+        return when (provider.protocol) {
+            WireProtocol.GEMINI_NATIVE -> fetchGeminiModels(provider, base, apiKey)
+            WireProtocol.ANTHROPIC_NATIVE -> fetchAnthropicModels(provider, base, apiKey)
+            WireProtocol.OPENAI_COMPATIBLE -> fetchOpenAiModels(provider, base, apiKey)
         }
     }
 
-    /** Fetch models for all enabled providers */
-    suspend fun fetchAllModels(): Map<String, Result<List<ModelInfo>>> {
-        val results = mutableMapOf<String, Result<List<ModelInfo>>>()
-        adapters.filter { it.value.isConfigured() }.forEach { (providerId, _) ->
-            results[providerId] = fetchProviderModels(providerId)
+    private fun fetchOpenAiModels(
+        provider: ProviderConfig,
+        base: String,
+        apiKey: String?
+    ): ModelsFetchResult {
+        val url = when {
+            base.endsWith("/models") -> base
+            base.endsWith("/chat/completions") -> base.removeSuffix("/chat/completions") + "/models"
+            else -> "$base/models"
         }
-        return results
-    }
-
-    /** Get cached models for a provider */
-    fun getCachedModels(providerId: String): List<ModelInfo> {
-        return _modelsCache.value[providerId] ?: adapters[providerId]?.getCachedModels() ?: emptyList()
-    }
-
-    /** Get all cached models across providers */
-    fun getAllCachedModels(): Map<String, List<ModelInfo>> = _modelsCache.value
-
-    /** Check if a model supports vision */
-    fun supportsVision(providerId: String, modelId: String): Boolean {
-        return getCachedModels(providerId).firstOrNull { it.id == modelId }?.supportsVision == true
-    }
-
-    /** Check if a model supports tools */
-    fun supportsTools(providerId: String, modelId: String): Boolean {
-        return getCachedModels(providerId).firstOrNull { it.id == modelId }?.supportsTools == true
-    }
-
-    /** Get max context for a model */
-    fun getMaxContext(providerId: String, modelId: String): Int {
-        return getCachedModels(providerId).firstOrNull { it.id == modelId }?.contextLength ?: 4096
-    }
-
-    private fun updateCache(providerId: String, models: List<ModelInfo>) {
-        _modelsCache.value = _modelsCache.value + (providerId to models)
-    }
-
-    private suspend fun persistProviderModels(providerId: String, models: List<ModelInfo>) {
-        withContext(Dispatchers.IO) {
-            val configDao = db.providerConfigDao()
-            val existing = configDao.getById(providerId)
-            val modelsJson = LlmJson.default.encodeToString(ModelsResponse(models.map { m ->
-                OpenRouterModel(
-                    id = m.id,
-                    name = m.name,
-                    description = m.description,
-                    contextLength = m.contextLength,
-                    architecture = ModelArchitecture(
-                        inputModalities = m.inputModalities,
-                        outputModalities = m.outputModalities
-                    ),
-                    pricing = m.pricing,
-                    topProvider = TopProvider(
-                        isFree = m.isFree,
-                        maxCompletionTokens = m.contextLength,
-                        contextLength = m.contextLength
-                    )
-                )
-            }))
-            
-            val updated = existing?.copy(
-                modelsJson = modelsJson,
-                lastModelsFetch = System.currentTimeMillis(),
-                supportsVision = models.any { it.supportsVision },
-                supportsTools = models.any { it.supportsTools },
-                maxContextTokens = models.maxOfOrNull { it.contextLength } ?: 0
-            ) ?: ProviderConfigEntity(
-                providerId = providerId,
-                displayName = providerId,
-                baseUrl = "",
-                wireProtocol = "OPENAI_COMPATIBLE",
-                authHeaderName = "Authorization",
-                modelsJson = modelsJson,
-                lastModelsFetch = System.currentTimeMillis(),
-                supportsVision = models.any { it.supportsVision },
-                supportsTools = models.any { it.supportsTools },
-                maxContextTokens = models.maxOfOrNull { it.contextLength } ?: 0
+        val reqBuilder = Request.Builder().url(url).get().header("Accept", "application/json")
+        if (!apiKey.isNullOrBlank()) {
+            reqBuilder.header(
+                provider.authHeaderName.ifBlank { "Authorization" },
+                "${provider.authPrefix}$apiKey"
             )
-            configDao.insert(updated)
         }
-    }
+        provider.extraHeadersMap().forEach { (k, v) -> reqBuilder.header(k, v) }
 
-    /** Load cached models from DB on startup */
-    suspend fun loadFromDatabase() {
-        withContext(Dispatchers.IO) {
-            val configs = db.providerConfigDao.getAll()
-            val cache = mutableMapOf<String, List<ModelInfo>>()
-            configs.forEach { config ->
-                if (config.modelsJson.isNotBlank() && config.modelsJson != "{}") {
-                    try {
-                        val response = LlmJson.default.decodeFromString<ModelsResponse>(config.modelsJson)
-                        val models = response.data.map { m ->
-                            ModelInfo(
-                                id = m.id,
-                                name = m.name,
-                                providerId = config.providerId,
-                                contextLength = m.contextLength,
-                                supportsVision = m.architecture?.inputModalities?.contains("image") == true,
-                                supportsTools = true,
-                                pricing = m.pricing,
-                                isFree = m.topProvider?.isFree == true,
-                                description = m.description
+        return try {
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return ModelsFetchResult(false, message = "HTTP ${resp.code}: ${raw.ifBlank { "Could not list models" }}")
+                }
+                val obj = JSONObject(raw)
+                val isOpenRouter = base.contains("openrouter.ai", ignoreCase = true)
+                val dataArr = obj.optJSONArray("data")
+                val ollamaArr = obj.optJSONArray("models")
+                val list = buildList {
+                    if (dataArr != null) {
+                        for (i in 0 until dataArr.length()) {
+                            val m = dataArr.optJSONObject(i) ?: continue
+                            val id = m.optString("id").trim()
+                            if (id.isBlank()) continue
+                            val name = m.optString("name", id).ifBlank { id }
+                            val contextLength = m.optInt("context_length", 0)
+                            val arch = m.optJSONObject("architecture")
+                            val inputMods = arch?.optJSONArray("input_modalities")
+                            val hasImageMod = if (inputMods != null) {
+                                (0 until inputMods.length()).any {
+                                    inputMods.optString(it).equals("image", ignoreCase = true)
+                                }
+                            } else {
+                                guessVision(id)
+                            }
+                            val supportedParams = m.optJSONArray("supported_parameters")
+                            val hasTools = if (supportedParams != null) {
+                                (0 until supportedParams.length()).any {
+                                    supportedParams.optString(it).equals("tools", ignoreCase = true)
+                                }
+                            } else {
+                                guessTools(id)
+                            }
+                            val pricing = m.optJSONObject("pricing")
+                            val isFree = id.endsWith(":free") ||
+                                (isOpenRouter && pricing != null &&
+                                    pricing.optString("prompt").toDoubleOrNull() == 0.0 &&
+                                    pricing.optString("completion").toDoubleOrNull() == 0.0)
+                            add(
+                                ModelInfo(
+                                    id = id,
+                                    name = name,
+                                    contextLength = contextLength,
+                                    supportsVision = hasImageMod,
+                                    supportsTools = hasTools,
+                                    isFree = isFree
+                                )
                             )
                         }
-                        cache[config.providerId] = models
-                    } catch (e: Exception) {
-                        // Ignore parse errors
+                    } else if (ollamaArr != null) {
+                        for (i in 0 until ollamaArr.length()) {
+                            val m = ollamaArr.optJSONObject(i) ?: continue
+                            val id = m.optString("name").ifBlank { m.optString("model") }.trim()
+                            if (id.isBlank()) continue
+                            add(
+                                ModelInfo(
+                                    id = id,
+                                    name = id,
+                                    supportsVision = guessVision(id),
+                                    supportsTools = guessTools(id),
+                                    isFree = true
+                                )
+                            )
+                        }
                     }
+                }.sortedWith(compareByDescending<ModelInfo> { it.isFree }.thenBy { it.id.lowercase() })
+
+                if (list.isEmpty()) {
+                    ModelsFetchResult(false, message = "Endpoint returned 0 models.")
+                } else {
+                    ModelsFetchResult(true, models = list, message = "Loaded ${list.size} models.")
                 }
             }
-            _modelsCache.value = cache
+        } catch (e: IOException) {
+            ModelsFetchResult(false, message = "Network error: ${e.message ?: "connection failed"}")
+        } catch (e: Exception) {
+            ModelsFetchResult(false, message = "Parse error: ${e.message ?: e::class.java.simpleName}")
         }
+    }
+
+    private fun fetchGeminiModels(
+        provider: ProviderConfig,
+        base: String,
+        apiKey: String?
+    ): ModelsFetchResult {
+        if (apiKey.isNullOrBlank()) {
+            return ModelsFetchResult(false, message = "Add your Gemini API key first.")
+        }
+        val url = "$base/models?pageSize=100"
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .get()
+            .header(provider.authHeaderName.ifBlank { "x-goog-api-key" }, "${provider.authPrefix}$apiKey")
+        provider.extraHeadersMap().forEach { (k, v) -> reqBuilder.header(k, v) }
+
+        return try {
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return ModelsFetchResult(false, message = "HTTP ${resp.code}: ${raw.ifBlank { "Could not list Gemini models" }}")
+                }
+                val arr = JSONObject(raw).optJSONArray("models")
+                val list = buildList {
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val m = arr.optJSONObject(i) ?: continue
+                            val methods = m.optJSONArray("supportedGenerationMethods")
+                            val canGenerate = methods == null || (0 until methods.length()).any {
+                                methods.optString(it) == "generateContent"
+                            }
+                            if (!canGenerate) continue
+                            val id = m.optString("name").removePrefix("models/").trim()
+                            if (id.isBlank()) continue
+                            add(
+                                ModelInfo(
+                                    id = id,
+                                    name = m.optString("displayName", id).ifBlank { id },
+                                    contextLength = m.optInt("inputTokenLimit", 0),
+                                    supportsVision = !id.contains("embedding", ignoreCase = true) && !id.contains("aqa", ignoreCase = true),
+                                    supportsTools = true
+                                )
+                            )
+                        }
+                    }
+                }.sortedBy { it.id.lowercase() }
+
+                if (list.isEmpty()) {
+                    ModelsFetchResult(false, message = "No generateContent models found.")
+                } else {
+                    ModelsFetchResult(true, models = list, message = "Loaded ${list.size} Gemini models.")
+                }
+            }
+        } catch (e: IOException) {
+            ModelsFetchResult(false, message = "Network error: ${e.message ?: "connection failed"}")
+        } catch (e: Exception) {
+            ModelsFetchResult(false, message = "Parse error: ${e.message ?: e::class.java.simpleName}")
+        }
+    }
+
+    private fun fetchAnthropicModels(
+        provider: ProviderConfig,
+        base: String,
+        apiKey: String?
+    ): ModelsFetchResult {
+        val fallback = listOf(
+            ModelInfo("claude-sonnet-4-20250514", "Claude Sonnet 4", 200000, supportsVision = true, supportsTools = true),
+            ModelInfo("claude-opus-4-20250514", "Claude Opus 4", 200000, supportsVision = true, supportsTools = true),
+            ModelInfo("claude-3-7-sonnet-latest", "Claude 3.7 Sonnet", 200000, supportsVision = true, supportsTools = true),
+            ModelInfo("claude-3-5-haiku-latest", "Claude 3.5 Haiku", 200000, supportsVision = true, supportsTools = true)
+        )
+        if (apiKey.isNullOrBlank()) {
+            return ModelsFetchResult(false, message = "Add your Anthropic API key first.")
+        }
+        val url = "$base/models"
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .get()
+            .header(provider.authHeaderName.ifBlank { "x-api-key" }, "${provider.authPrefix}$apiKey")
+            .header("anthropic-version", "2023-06-01")
+        provider.extraHeadersMap().forEach { (k, v) -> reqBuilder.header(k, v) }
+
+        return try {
+            client.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return ModelsFetchResult(
+                        true,
+                        models = fallback,
+                        message = "Loaded default Claude models (HTTP ${resp.code} on live list)."
+                    )
+                }
+                val arr = JSONObject(raw).optJSONArray("data")
+                val list = buildList {
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val m = arr.optJSONObject(i) ?: continue
+                            val id = m.optString("id").trim()
+                            if (id.isBlank()) continue
+                            add(
+                                ModelInfo(
+                                    id = id,
+                                    name = m.optString("display_name", id).ifBlank { id },
+                                    contextLength = 200000,
+                                    supportsVision = true,
+                                    supportsTools = true
+                                )
+                            )
+                        }
+                    }
+                }
+                val finalList = list.ifEmpty { fallback }
+                ModelsFetchResult(true, models = finalList, message = "Loaded ${finalList.size} Claude models.")
+            }
+        } catch (_: Exception) {
+            ModelsFetchResult(true, models = fallback, message = "Loaded default Claude models.")
+        }
+    }
+
+    private fun guessVision(id: String): Boolean {
+        val lower = id.lowercase()
+        return lower.contains("vision") ||
+            lower.contains("vl") ||
+            lower.contains("gpt-4o") ||
+            lower.contains("gpt-4.1") ||
+            lower.contains("gemini") ||
+            lower.contains("claude-3") ||
+            lower.contains("claude-4") ||
+            lower.contains("pixtral") ||
+            lower.contains("llava")
+    }
+
+    private fun guessTools(id: String): Boolean {
+        val lower = id.lowercase()
+        return !lower.contains("embed") && !lower.contains("whisper") && !lower.contains("tts")
     }
 }
