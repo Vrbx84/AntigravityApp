@@ -1,0 +1,123 @@
+name: Build & Release Antigravity BYOK APK (v2.42.1 + agy-byom)
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - 'NOTICE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Add Android SDK build-tools to PATH
+        run: |
+          BT=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          echo "Using build-tools: $BT"
+          echo "$BT" >> "$GITHUB_PATH"
+          command -v aapt zipalign apksigner java javac python3 zip unzip sha256sum gzip file
+
+      - name: Download & verify pristine agy-byom-linux-arm64 v1.5.13
+        run: |
+          mkdir -p core/tools
+          curl -fSL "https://github.com/minhdevtry/agy-byom/releases/download/v1.5.13/agy-byom-linux-arm64" -o core/tools/agy-byom
+          EXPECTED="cbbd53dbb78df567023007c8c05d68fa464eed44cb50041b7d49d8419202ed68"
+          ACTUAL="$(sha256sum core/tools/agy-byom | awk '{print $1}')"
+          echo "EXPECTED=$EXPECTED"
+          echo "ACTUAL=$ACTUAL"
+          test "$ACTUAL" = "$EXPECTED"
+          chmod 755 core/tools/agy-byom
+
+      - name: Setup APK Signing Keystore
+        id: signing
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            cat > "$RUNNER_TEMP/signing.env" <<EOF
+          KEYSTORE=$RUNNER_TEMP/release.keystore
+          KEY_ALIAS=$RELEASE_KEY_ALIAS
+          KEY_PASS=$RELEASE_KEY_PASSWORD
+          STORE_PASS=$RELEASE_KEYSTORE_PASSWORD
+          EOF
+            echo "SIGNING_ENV=$RUNNER_TEMP/signing.env" >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "apk_name=Antigravity-BYOK-v2.42.1-r${{ github.run_number }}.apk" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "apk_name=Antigravity-BYOK-v2.42.1-r${{ github.run_number }}-debug.apk" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Make scripts executable
+        run: |
+          chmod +x build.sh web/build.sh
+          chmod +x build/lib/*.sh build/phases/*.sh 2>/dev/null || true
+
+      - name: Build Antigravity BYOK APK (com.agy.byok, port 45158)
+        run: |
+          bash build.sh --dev
+          ls -lh dist/
+          cp dist/antigravity-dev.apk "${{ steps.signing.outputs.apk_name }}"
+
+      - name: Verify APK Signing Certificate & Metadata
+        run: |
+          apksigner verify --print-certs "${{ steps.signing.outputs.apk_name }}"
+          aapt dump badging "${{ steps.signing.outputs.apk_name }}" | head -n 10
+          sha256sum "${{ steps.signing.outputs.apk_name }}"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: antigravity-byok-apk
+          path: ${{ steps.signing.outputs.apk_name }}
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: antigravity-byok-apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.42.1-byok-r${{ github.run_number }}
+          name: Antigravity BYOK v2.42.1 (r${{ github.run_number }})
+          body: |
+            Personal / Non-Commercial BYOK build of **Antigravity for Android v2.42.1** (`com.agy.byok`, port `45158`, runs side-by-side with `com.agy`) with embedded **`agy-byom v1.5.13`** (`linux-arm64`, `127.0.0.1:24181`).
+
+            - Tap the floating **`BYOK`** pill inside Antigravity to open **BYOM Studio** (34+ providers: OpenRouter, NVIDIA NIM, Claude, OpenAI, Groq, DeepSeek, Ollama, ChatGPT, Kiro, xAI, Mistral, etc.).
+            - Tap **`↻ Sync & Reload`** to inject configured models + Orchestrator/`/swarm` directly into the native Antigravity Model Picker.
+            - Upstream Google models continue to pass through normally.
+
+            **Attribution (Mandatory BY-NC / Apache 2.0):**
+            - Base Android IDE port engineered by **Yhoanes**: https://github.com/Yhoanes/antigravity-android (LICENSE & NOTICE retained intact; non-commercial personal use only).
+            - Local BYOM/BYOK gateway by **minhdevtry**: https://github.com/minhdevtry/agy-byom (MIT License).
+          make_latest: true
+          files: "*.apk"
