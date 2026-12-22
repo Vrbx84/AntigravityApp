@@ -51,22 +51,44 @@ TARGET_MANIFEST="$MANIFEST_XML"
 
 if [ "$DEV_MODE" -eq 1 ]; then
     GEN_XML="$BUILD_DIR/res/values/gen.xml"
-    sed -i "s|<string name=\"app_name\">.*</string>|<string name=\"app_name\">$APP_NAME_DEV</string>|" "$GEN_XML"
-    sed -i "s|<integer name=\"https_server_port\">.*</integer>|<integer name=\"https_server_port\">$PORT_DEV</integer>|" "$GEN_XML"
-
     TARGET_MANIFEST="$BUILD_DIR/AndroidManifest.xml"
     cp -f "$MANIFEST_XML" "$TARGET_MANIFEST"
-    sed -i "s|package=\"$PKG\"|package=\"$PKG_DEV\"|g" "$TARGET_MANIFEST"
-    sed -i "s|android:authorities=\"$PKG.updateprovider\"|android:authorities=\"$PKG_DEV.updateprovider\"|g" "$TARGET_MANIFEST"
-    sed -i "s|android:authorities=\"$PKG.documents\"|android:authorities=\"$PKG_DEV.documents\"|g" "$TARGET_MANIFEST"
-    sed -i "s|android:authorities=\"$PKG.shizuku\"|android:authorities=\"$PKG_DEV.shizuku\"|g" "$TARGET_MANIFEST"
-    if [ -n "${BYOK_VERSION_CODE:-}" ]; then
-        sed -i "s|android:versionCode=\"[^\"]*\"|android:versionCode=\"$BYOK_VERSION_CODE\"|" "$TARGET_MANIFEST"
-    fi
-    if [ -n "${BYOK_VERSION_NAME:-}" ]; then
-        sed -i "s|android:versionName=\"[^\"]*\"|android:versionName=\"$BYOK_VERSION_NAME\"|" "$TARGET_MANIFEST"
-    fi
-    if [ "${BYOK_DEBUG:-0}" -eq 1 ]; then
-        sed -i "s|<application|<application android:debuggable=\"true\"|g" "$TARGET_MANIFEST"
-    fi
+    export GEN_XML TARGET_MANIFEST PKG PKG_DEV APP_NAME_DEV PORT_DEV BYOK_VERSION_CODE BYOK_VERSION_NAME BYOK_DEBUG
+    python3 - <<'PY'
+import html, os, re
+
+def read_text(p):
+    with open(p, "r", encoding="utf-8") as f:
+        return f.read()
+
+def write_text(p, s):
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(s)
+
+gen_xml = os.environ["GEN_XML"]
+app_name_dev = html.escape(os.environ["APP_NAME_DEV"], quote=True)
+port_dev = os.environ["PORT_DEV"]
+gx = read_text(gen_xml)
+gx = re.sub(r'<string name="app_name">.*?</string>', lambda _: f'<string name="app_name">{app_name_dev}</string>', gx)
+gx = re.sub(r'<integer name="https_server_port">.*?</integer>', lambda _: f'<integer name="https_server_port">{port_dev}</integer>', gx)
+write_text(gen_xml, gx)
+
+manifest_path = os.environ["TARGET_MANIFEST"]
+pkg = os.environ["PKG"]
+pkg_dev = os.environ["PKG_DEV"]
+mx = read_text(manifest_path)
+mx = mx.replace(f'package="{pkg}"', f'package="{pkg_dev}"')
+for suffix in ("updateprovider", "documents", "shizuku"):
+    mx = mx.replace(f'android:authorities="{pkg}.{suffix}"', f'android:authorities="{pkg_dev}.{suffix}"')
+vc = os.environ.get("BYOK_VERSION_CODE", "")
+if vc:
+    mx = re.sub(r'android:versionCode="[^"]*"', lambda _: f'android:versionCode="{vc}"', mx, count=1)
+vn = os.environ.get("BYOK_VERSION_NAME", "")
+if vn:
+    vn_esc = html.escape(vn, quote=True)
+    mx = re.sub(r'android:versionName="[^"]*"', lambda _: f'android:versionName="{vn_esc}"', mx, count=1)
+if os.environ.get("BYOK_DEBUG", "0") == "1":
+    mx = mx.replace("<application", '<application android:debuggable="true"', 1)
+write_text(manifest_path, mx)
+PY
 fi

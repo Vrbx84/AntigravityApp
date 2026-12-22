@@ -117,6 +117,7 @@ public final class AgyDocumentsProvider extends DocumentsProvider {
         s.add(".gemini/antigravity-app/daemon");
         s.add(".gemini/antigravity-app/plugin_data");
         s.add(".gemini/antigravity/plugin_data");
+        s.add(".config/agy-byom");
         s.add(".ssh");
         s.add(".keys");
         s.add(".android");

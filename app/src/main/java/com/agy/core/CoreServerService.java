@@ -9,6 +9,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.util.Log;
 
+import com.agy.runtime.RuntimeConfig;
 import com.agy.runtime.RuntimeManager;
 import com.agy.shell.ShizukuBridge;
 import com.agy.ui.MainActivity;
@@ -101,8 +102,11 @@ public final class CoreServerService extends Service {
             return;
         }
         final android.content.Context appCtx = context.getApplicationContext();
-        final int port = CoreRuntimeState.httpsPort > 0 ? CoreRuntimeState.httpsPort : 45157;
+        final int port = CoreRuntimeState.httpsPort > 0
+                ? CoreRuntimeState.httpsPort
+                : RuntimeConfig.httpsPort(appCtx);
         CoreRuntimeState.serverUrl = null;
+        CoreRuntimeState.restarting = true;
         new Handler(Looper.getMainLooper()).post(() -> {
             MainActivity act = MainActivity.activeActivity;
             if (act != null && !act.isFinishing() && !act.isDestroyed()) {
@@ -125,6 +129,7 @@ public final class CoreServerService extends Service {
                         break;
                     }
                 }
+                ByomGatewaySupervisor.waitForPortClosed(2500L);
                 try {
                     Thread.sleep(250L);
                 } catch (InterruptedException ignored) {

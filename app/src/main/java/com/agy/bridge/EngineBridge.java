@@ -21,11 +21,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+
+import com.agy.util.ProcessUtils;
 
 /** Engine status and Android-native Marketplace plugin installer exposed to the Web UI. */
 public final class EngineBridge {
@@ -40,6 +42,62 @@ public final class EngineBridge {
     private static final long MAX_UNCOMPRESSED_BYTES = 512L * 1024L * 1024L;
     private static final int HOOK_TIMEOUT_SEC = 20;
     private static final int MAX_HOOK_LOG_BYTES = 16 * 1024;
+    private static final int MAX_REDIRECTS = 5;
+
+    private static boolean isAllowedPluginUrl(URL url) {
+        if (url == null) {
+            return false;
+        }
+        String protocol = url.getProtocol();
+        if (!"https".equalsIgnoreCase(protocol)) {
+            return false;
+        }
+        String host = url.getHost();
+        if (host == null || host.isEmpty()) {
+            return false;
+        }
+        String lower = host.toLowerCase(Locale.US);
+        return "www.gstatic.com".equals(lower)
+                || lower.endsWith(".gstatic.com")
+                || "storage.googleapis.com".equals(lower)
+                || "raw.githubusercontent.com".equals(lower)
+                || "github.com".equals(lower)
+                || "objects.githubusercontent.com".equals(lower)
+                || "codeload.github.com".equals(lower)
+                || "release-assets.githubusercontent.com".equals(lower);
+    }
+
+    private static HttpURLConnection openValidatedPluginConnection(String initialUrl) throws IOException {
+        URL current = new URL(initialUrl);
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            if (!isAllowedPluginUrl(current)) {
+                throw new SecurityException("Blocked untrusted plugin archive URL: " + current.getProtocol() + "://" + current.getHost());
+            }
+            HttpURLConnection conn = (HttpURLConnection) current.openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(60000);
+            conn.setInstanceFollowRedirects(false);
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307 || code == 308) {
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (location == null || location.trim().isEmpty()) {
+                    throw new IOException("Redirect without Location header");
+                }
+                current = new URL(current, location.trim());
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                conn.disconnect();
+                throw new IOException("Download failed with HTTP " + code);
+            }
+            return conn;
+        }
+        throw new IOException("Too many redirects downloading plugin archive");
+    }
 
     private final RuntimeManager runtime;
 
@@ -156,16 +214,9 @@ public final class EngineBridge {
             }
             String canonicalStaging = stagingDir.getCanonicalPath();
 
-            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(60000);
-            conn.setInstanceFollowRedirects(true);
+            HttpURLConnection conn = openValidatedPluginConnection(urlStr);
             int extractedFiles = 0;
             try {
-                int code = conn.getResponseCode();
-                if (code < 200 || code >= 300) {
-                    throw new IOException("Download failed with HTTP " + code);
-                }
                 try (InputStream in = conn.getInputStream();
                      ZipInputStream zis = new ZipInputStream(new BufferedInputStream(in))) {
                     ZipEntry entry;
@@ -368,9 +419,17 @@ public final class EngineBridge {
                 drain.setDaemon(true);
                 drain.start();
 
-                boolean finished = p.waitFor(HOOK_TIMEOUT_SEC, TimeUnit.SECONDS);
+                long hookDeadline = System.currentTimeMillis() + (HOOK_TIMEOUT_SEC * 1000L);
+                boolean finished = true;
+                while (ProcessUtils.isAlive(p)) {
+                    if (System.currentTimeMillis() >= hookDeadline) {
+                        finished = false;
+                        break;
+                    }
+                    ProcessUtils.sleep(80);
+                }
                 if (!finished) {
-                    p.destroyForcibly();
+                    ProcessUtils.terminateAndWait(p, 300L, 300L);
                     drain.join(500);
                     if (strictHook) {
                         throw new IOException("Plugin install hook timed out");
@@ -378,7 +437,7 @@ public final class EngineBridge {
                     return;
                 }
                 drain.join(1000);
-                int exit = p.exitValue();
+                int exit = ProcessUtils.exitCode(p);
                 if (exit != 0 && strictHook) {
                     String tail = new String(logCapture.toByteArray(), StandardCharsets.UTF_8).trim();
                     throw new IOException("Plugin install hook failed (exit " + exit + ")"
@@ -390,7 +449,7 @@ public final class EngineBridge {
                 }
             } catch (Exception e) {
                 if (p != null) {
-                    p.destroyForcibly();
+                    ProcessUtils.terminateAndWait(p, 200L, 200L);
                 }
                 if (strictHook) {
                     throw new IOException("Plugin install hook error: " + e.getMessage(), e);

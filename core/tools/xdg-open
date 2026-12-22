@@ -20,7 +20,6 @@ printf '%s\n' "$URL" >> "$FILES_DIR/.open_url_queue" 2>/dev/null || true
 
 if [ -x /system/bin/am ]; then
   /system/bin/am broadcast -a com.agy.ACTION_OPEN_URL -p com.alam.antigravity --es url "$URL" >/dev/null 2>&1 || true
-  /system/bin/am start -a android.intent.action.VIEW -d "$URL" >/dev/null 2>&1 || true
 fi
 
 exit 0

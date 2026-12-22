@@ -10,11 +10,14 @@ import com.agy.util.ProcessUtils;
 
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
@@ -22,6 +25,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Supervises the embedded agy-byom local gateway (127.0.0.1:24181) so the
@@ -38,9 +42,26 @@ public final class ByomGatewaySupervisor {
     public static final String STUDIO_URL = GATEWAY_URL + "/studio";
     public static final String BINARY_NAME = "agy-byom";
 
+    private static final long START_TIMEOUT_MS = 4500L;
+    private static final long SYNC_TIMEOUT_MS = 20_000L;
+    private static final int MAX_CONFIG_BYTES = 4 * 1024 * 1024;
+    private static final long MAX_LOG_BYTES = 1024L * 1024L;
+    private static final int MAX_SYNC_OUTPUT_CHARS = 1500;
+    private static final long WATCHDOG_INTERVAL_MS = 5000L;
+    private static final int STREAM_CHUNK_BYTES = 65536;
+    private static final long CA_WAIT_TIMEOUT_MS = 800L;
+
+    private static final Pattern BEARER_SECRET_PATTERN = Pattern.compile(
+            "(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]{8,}");
+    private static final Pattern API_KEY_SECRET_PATTERN = Pattern.compile(
+            "\\b(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|nvapi-[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,})");
+
     private static final Object LOCK = new Object();
+    private static final Object LOG_LOCK = new Object();
     private static volatile Process gatewayProcess;
     private static volatile boolean portConfirmedReady = false;
+    private static volatile boolean stopping = false;
+    private static volatile Thread watchdogThread;
 
     private ByomGatewaySupervisor() {
     }
@@ -53,70 +74,180 @@ public final class ByomGatewaySupervisor {
         return portConfirmedReady && isPortOpen(PORT, 120);
     }
 
+    /** Returns agy-byom's auto-generated local CA cert ($filesDir/.config/agy-byom/certs/ca.crt). */
+    public static File getLocalCaCertFile(File filesDir) {
+        if (filesDir == null) {
+            return null;
+        }
+        File ca = new File(new File(configDir(filesDir), "certs"), "ca.crt");
+        return (ca.isFile() && ca.length() > 0) ? ca : null;
+    }
+
+    /**
+     * Returns the Android combined CA bundle (runtime public CAs + agy-byom local CA)
+     * so language_server's Go/gRPC TLS client trusts 127.0.0.1:24181 for voice dictation
+     * (StreamVoice / AICode HTTP/2 gRPC) without mutating runtime/certs/ca-certificates.crt.
+     */
+    public static File getCertBundleFile(File filesDir) {
+        if (filesDir == null) {
+            return null;
+        }
+        File bundle = new File(new File(configDir(filesDir), "certs"), "ca-bundle.pem");
+        return (bundle.isFile() && bundle.length() > 0) ? bundle : null;
+    }
+
+    /** Waits up to {@code timeoutMs} for port 24181 to close (used by relaunch). */
+    public static boolean waitForPortClosed(long timeoutMs) {
+        long deadline = System.currentTimeMillis() + Math.max(0L, timeoutMs);
+        while (System.currentTimeMillis() < deadline) {
+            if (!isPortOpen(PORT, 120)) {
+                return true;
+            }
+            ProcessUtils.sleep(80);
+        }
+        return !isPortOpen(PORT, 120);
+    }
+
     /**
      * Ensures the agy-byom gateway binary is running on 127.0.0.1:24181 before
      * language_server launches. Best-effort: never crashes startup if absent.
      */
     public static boolean ensureStarted(RuntimeManager runtime, File filesDir) {
         synchronized (LOCK) {
-            if (isPortOpen(PORT, 150)) {
-                portConfirmedReady = true;
-                return true;
-            }
-            File bin = new File(runtime.getBinDir(), BINARY_NAME);
-            if (!bin.isFile()) {
-                Log.w(TAG, "agy-byom binary missing at " + bin.getAbsolutePath());
-                portConfirmedReady = false;
-                return false;
-            }
-            try {
-                FileModeUtil.setExec(bin);
-                File cfgDir = configDir(filesDir);
-                cfgDir.mkdirs();
-                ensureResolvConf(runtime, filesDir);
-                seedConfigIfNeeded(cfgDir, runtime.getAppDataDir());
-                File execBin = prepareDnsPatchedBinary(bin, cfgDir);
+            stopping = false;
+            return ensureStartedLocked(runtime, filesDir);
+        }
+    }
 
-                File logDir = new File(filesDir, "logs");
-                logDir.mkdirs();
-                File logFile = new File(logDir, "byom.log");
+    private static boolean ensureStartedLocked(RuntimeManager runtime, File filesDir) {
+        if (isPortOpen(PORT, 150)) {
+            portConfirmedReady = true;
+            ensureCombinedCaBundle(runtime, filesDir);
+            startWatchdogLocked(runtime, filesDir);
+            return true;
+        }
+        File bin = new File(runtime.getBinDir(), BINARY_NAME);
+        if (!bin.isFile()) {
+            Log.w(TAG, "agy-byom binary missing at " + bin.getAbsolutePath());
+            portConfirmedReady = false;
+            return false;
+        }
+        Process proc = null;
+        try {
+            FileModeUtil.setExec(bin);
+            File cfgDir = configDir(filesDir);
+            cfgDir.mkdirs();
+            ensureResolvConf(runtime, filesDir);
+            seedConfigIfNeeded(cfgDir, runtime.getAppDataDir());
+            File execBin = prepareDnsPatchedBinary(bin, cfgDir);
 
-                ProcessBuilder pb = new ProcessBuilder(
-                        execBin.getAbsolutePath(),
-                        "serve",
-                        "--port", String.valueOf(PORT)
-                );
-                pb.directory(filesDir);
-                pb.redirectErrorStream(true);
-                applyGatewayEnv(pb, runtime, filesDir, cfgDir);
-                final Process proc = pb.start();
-                gatewayProcess = proc;
+            File logDir = new File(filesDir, "logs");
+            logDir.mkdirs();
+            File logFile = new File(logDir, "byom.log");
 
-                Thread logger = new Thread(() -> drainLog(proc, logFile), "ByomLogThread");
-                logger.setDaemon(true);
-                logger.start();
+            ProcessBuilder pb = new ProcessBuilder(
+                    execBin.getAbsolutePath(),
+                    "serve",
+                    "--port", String.valueOf(PORT)
+            );
+            pb.directory(filesDir);
+            pb.redirectErrorStream(true);
+            applyGatewayEnv(pb, runtime, filesDir, cfgDir);
+            proc = pb.start();
+            gatewayProcess = proc;
 
-                long deadline = System.currentTimeMillis() + 4500L;
-                while (System.currentTimeMillis() < deadline) {
-                    if (!ProcessUtils.isAlive(proc)) {
-                        Log.w(TAG, "agy-byom exited early (code " + ProcessUtils.exitCode(proc) + ")");
-                        portConfirmedReady = false;
-                        return false;
-                    }
-                    if (isPortOpen(PORT, 150)) {
-                        portConfirmedReady = true;
-                        Log.i(TAG, "agy-byom ready at " + GATEWAY_URL);
-                        return true;
-                    }
-                    ProcessUtils.sleep(80);
+            final Process logProc = proc;
+            Thread logger = new Thread(() -> drainLog(logProc, logFile), "ByomLogThread");
+            logger.setDaemon(true);
+            logger.start();
+
+            long deadline = System.currentTimeMillis() + START_TIMEOUT_MS;
+            while (System.currentTimeMillis() < deadline) {
+                if (stopping) {
+                    terminateGatewayProcess(proc);
+                    portConfirmedReady = false;
+                    return false;
                 }
-                Log.w(TAG, "timed out waiting for agy-byom on port " + PORT);
-                portConfirmedReady = false;
-                return false;
-            } catch (Throwable t) {
-                Log.w(TAG, "failed to launch agy-byom: " + t.getMessage());
-                portConfirmedReady = false;
-                return false;
+                if (!ProcessUtils.isAlive(proc)) {
+                    Log.w(TAG, "agy-byom exited early (code " + ProcessUtils.exitCode(proc) + ")");
+                    if (gatewayProcess == proc) {
+                        gatewayProcess = null;
+                    }
+                    portConfirmedReady = false;
+                    return false;
+                }
+                if (isPortOpen(PORT, 150)) {
+                    portConfirmedReady = true;
+                    ensureCombinedCaBundle(runtime, filesDir);
+                    startWatchdogLocked(runtime, filesDir);
+                    Log.i(TAG, "agy-byom ready at " + GATEWAY_URL);
+                    return true;
+                }
+                ProcessUtils.sleep(80);
+            }
+            Log.w(TAG, "timed out waiting for agy-byom on port " + PORT + "; terminating hung process");
+            terminateGatewayProcess(proc);
+            portConfirmedReady = false;
+            return false;
+        } catch (Throwable t) {
+            if (proc != null) {
+                terminateGatewayProcess(proc);
+            }
+            Log.w(TAG, "failed to launch agy-byom: " + t.getMessage());
+            portConfirmedReady = false;
+            return false;
+        }
+    }
+
+    private static void terminateGatewayProcess(Process proc) {
+        if (proc == null) {
+            return;
+        }
+        if (gatewayProcess == proc) {
+            gatewayProcess = null;
+        }
+        ProcessUtils.terminateAndWait(proc, 400L, 400L);
+    }
+
+    private static void startWatchdogLocked(final RuntimeManager runtime, final File filesDir) {
+        Thread existing = watchdogThread;
+        if (existing != null && existing.isAlive()) {
+            return;
+        }
+        Thread wd = new Thread(() -> runWatchdog(runtime, filesDir), "ByomWatchdog");
+        wd.setDaemon(true);
+        watchdogThread = wd;
+        wd.start();
+    }
+
+    private static void runWatchdog(RuntimeManager runtime, File filesDir) {
+        int consecutiveFailures = 0;
+        while (!stopping) {
+            ProcessUtils.sleep(WATCHDOG_INTERVAL_MS);
+            if (stopping || !portConfirmedReady) {
+                return;
+            }
+            if (isPortOpen(PORT, 250)) {
+                consecutiveFailures = 0;
+                continue;
+            }
+            consecutiveFailures++;
+            if (consecutiveFailures < 2) {
+                continue;
+            }
+            consecutiveFailures = 0;
+            synchronized (LOCK) {
+                if (stopping || !portConfirmedReady) {
+                    return;
+                }
+                if (!isPortOpen(PORT, 200)) {
+                    Log.w(TAG, "agy-byom died mid-session; attempting automatic restart");
+                    Process old = gatewayProcess;
+                    if (old != null && !ProcessUtils.isAlive(old)) {
+                        gatewayProcess = null;
+                    }
+                    ensureStartedLocked(runtime, filesDir);
+                }
             }
         }
     }
@@ -124,45 +255,96 @@ public final class ByomGatewaySupervisor {
     /**
      * Triggers `agy-byom sync-antigravity --unlock-orchestrator` so newly added
      * BYOK models appear in the native Antigravity model picker on relaunch.
+     * Serialized with {@link #LOCK} and bounded by {@link #SYNC_TIMEOUT_MS}.
      */
     public static String syncSettings(RuntimeManager runtime, File filesDir) {
-        File bin = new File(runtime.getBinDir(), BINARY_NAME);
-        if (!bin.isFile()) {
-            return "agy-byom binary not found";
-        }
-        try {
-            File cfgDir = configDir(filesDir);
-            cfgDir.mkdirs();
-            ensureResolvConf(runtime, filesDir);
-            seedConfigIfNeeded(cfgDir, runtime.getAppDataDir());
-            File execBin = prepareDnsPatchedBinary(bin, cfgDir);
-            ProcessBuilder pb = new ProcessBuilder(
-                    execBin.getAbsolutePath(),
-                    "sync-antigravity",
-                    "--unlock-orchestrator"
-            );
-            pb.directory(filesDir);
-            pb.redirectErrorStream(true);
-            applyGatewayEnv(pb, runtime, filesDir, cfgDir);
-            Process proc = pb.start();
-            StringBuilder out = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null && out.length() < 1500) {
-                    out.append(line).append('\n');
-                }
+        synchronized (LOCK) {
+            File bin = new File(runtime.getBinDir(), BINARY_NAME);
+            if (!bin.isFile()) {
+                return "Error: agy-byom binary not found";
             }
-            int code = proc.waitFor();
-            return (code == 0 ? "OK" : "exit " + code) + (out.length() > 0 ? ": " + out.toString().trim() : "");
-        } catch (Throwable t) {
-            return "Sync error: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+            Process proc = null;
+            try {
+                File cfgDir = configDir(filesDir);
+                cfgDir.mkdirs();
+                ensureResolvConf(runtime, filesDir);
+                seedConfigIfNeeded(cfgDir, runtime.getAppDataDir());
+                File execBin = prepareDnsPatchedBinary(bin, cfgDir);
+                ProcessBuilder pb = new ProcessBuilder(
+                        execBin.getAbsolutePath(),
+                        "sync-antigravity",
+                        "--unlock-orchestrator"
+                );
+                pb.directory(filesDir);
+                pb.redirectErrorStream(true);
+                applyGatewayEnv(pb, runtime, filesDir, cfgDir);
+                proc = pb.start();
+
+                final Process activeProc = proc;
+                final StringBuilder out = new StringBuilder();
+                Thread reader = new Thread(() -> {
+                    try (BufferedReader br = new BufferedReader(
+                            new InputStreamReader(activeProc.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            synchronized (out) {
+                                if (out.length() < MAX_SYNC_OUTPUT_CHARS) {
+                                    int remain = MAX_SYNC_OUTPUT_CHARS - out.length();
+                                    if (line.length() > remain) {
+                                        out.append(line, 0, remain);
+                                    } else {
+                                        out.append(line).append('\n');
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }, "ByomSyncDrain");
+                reader.setDaemon(true);
+                reader.start();
+
+                // API-24-safe bounded wait (Process.waitFor(long, TimeUnit) requires API 26).
+                long deadline = System.currentTimeMillis() + SYNC_TIMEOUT_MS;
+                boolean timedOut = false;
+                while (ProcessUtils.isAlive(proc)) {
+                    if (System.currentTimeMillis() >= deadline) {
+                        timedOut = true;
+                        break;
+                    }
+                    ProcessUtils.sleep(80);
+                }
+                if (timedOut) {
+                    ProcessUtils.terminateAndWait(proc, 400L, 400L);
+                    reader.join(300L);
+                    return "Error: sync timed out after " + (SYNC_TIMEOUT_MS / 1000L) + "s";
+                }
+                reader.join(500L);
+                int code = ProcessUtils.exitCode(proc);
+                String text;
+                synchronized (out) {
+                    text = redactSecrets(out.toString().trim());
+                }
+                return (code == 0 ? "OK" : "Error (exit " + code + ")")
+                        + (text.isEmpty() ? "" : ": " + text);
+            } catch (Throwable t) {
+                if (proc != null) {
+                    ProcessUtils.terminateAndWait(proc, 300L, 300L);
+                }
+                return "Error: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+            }
         }
     }
 
     public static void stop() {
         synchronized (LOCK) {
+            stopping = true;
             portConfirmedReady = false;
+            final Thread wd = watchdogThread;
+            watchdogThread = null;
+            if (wd != null) {
+                wd.interrupt();
+            }
             final Process proc = gatewayProcess;
             gatewayProcess = null;
             if (proc != null) {
@@ -181,6 +363,95 @@ public final class ByomGatewaySupervisor {
 
     private static File configDir(File filesDir) {
         return new File(filesDir, ".config/agy-byom");
+    }
+
+    /**
+     * Builds $filesDir/.config/agy-byom/certs/ca-bundle.pem by concatenating
+     * Android's bundled public root CAs (runtime/certs/ca-certificates.crt) with
+     * agy-byom's auto-generated local CA (certs/ca.crt).
+     *
+     * Without this, agy-byom finds no /etc/ssl/certs/ca-certificates.crt on Android
+     * and never creates ca-bundle.pem, causing language_server's TLS/HTTP2 gRPC
+     * voice dictation client to fail against 127.0.0.1:24181 with "TLS inspection".
+     */
+    private static void ensureCombinedCaBundle(RuntimeManager runtime, File filesDir) {
+        try {
+            File certsDir = new File(configDir(filesDir), "certs");
+            File localCa = new File(certsDir, "ca.crt");
+            long deadline = System.currentTimeMillis() + CA_WAIT_TIMEOUT_MS;
+            while ((!localCa.isFile() || localCa.length() == 0) && System.currentTimeMillis() < deadline) {
+                ProcessUtils.sleep(50);
+            }
+            if (!localCa.isFile() || localCa.length() == 0) {
+                Log.w(TAG, "agy-byom local CA missing at " + localCa.getAbsolutePath()
+                        + "; voice dictation TLS against 127.0.0.1:" + PORT + " may fail");
+                return;
+            }
+            File sysCa = runtime.getCertFile();
+            if (sysCa == null || !sysCa.isFile() || sysCa.length() == 0) {
+                Log.w(TAG, "runtime CA bundle missing; cannot build combined ca-bundle.pem");
+                return;
+            }
+            File bundleFile = new File(certsDir, "ca-bundle.pem");
+            File stampFile = new File(certsDir, "ca-bundle.stamp");
+            String expectedStamp = sysCa.length() + ":" + sysCa.lastModified()
+                    + "|" + localCa.length() + ":" + localCa.lastModified();
+            if (bundleFile.isFile() && bundleFile.length() > 0 && stampFile.isFile()) {
+                String existing = readTextUpTo(stampFile, 256).trim();
+                if (expectedStamp.equals(existing)) {
+                    return;
+                }
+            }
+            certsDir.mkdirs();
+            File tmp = new File(certsDir, "ca-bundle.pem.tmp");
+            byte[] buf = new byte[16384];
+            int lastByte = '\n';
+            try (FileOutputStream fos = new FileOutputStream(tmp);
+                 BufferedOutputStream bos = new BufferedOutputStream(fos)) {
+                try (FileInputStream in = new FileInputStream(sysCa)) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        bos.write(buf, 0, n);
+                        if (n > 0) {
+                            lastByte = buf[n - 1] & 0xFF;
+                        }
+                    }
+                }
+                if (lastByte != '\n') {
+                    bos.write('\n');
+                }
+                try (FileInputStream in = new FileInputStream(localCa)) {
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        bos.write(buf, 0, n);
+                        if (n > 0) {
+                            lastByte = buf[n - 1] & 0xFF;
+                        }
+                    }
+                }
+                if (lastByte != '\n') {
+                    bos.write('\n');
+                }
+                bos.flush();
+                fos.getFD().sync();
+            }
+            chmod0644(tmp);
+            if (!tmp.renameTo(bundleFile)) {
+                if (bundleFile.exists()) {
+                    bundleFile.delete();
+                }
+                if (!tmp.renameTo(bundleFile)) {
+                    tmp.delete();
+                    Log.w(TAG, "failed to move ca-bundle.pem into place");
+                    return;
+                }
+            }
+            chmod0644(bundleFile);
+            AtomicFileWriter.writeText(stampFile, expectedStamp + "\n");
+            Log.i(TAG, "wrote combined BYOM CA bundle at " + bundleFile.getAbsolutePath());
+        } catch (Throwable t) {
+            Log.w(TAG, "ensureCombinedCaBundle failed: " + t.getMessage());
+        }
     }
 
     /**
@@ -210,10 +481,10 @@ public final class ByomGatewaySupervisor {
     }
 
     /**
-     * Copies agy-byom into cfgDir/agy-byom-dns and rewrites the exact 16-byte
-     * literal "/etc/resolv.conf" (or "/proc/self/fd/99") to "etc//resolv.conf"
-     * so pure-Go DNS reads $filesDir/etc/resolv.conf (cwd=$filesDir) without
-     * mutating runtime/bin/agy-byom or requiring LD_PRELOAD.
+     * Streams agy-byom into cfgDir/agy-byom-dns with constant heap memory and
+     * rewrites the exact 16-byte literal "/etc/resolv.conf" (or "/proc/self/fd/99")
+     * to "etc//resolv.conf" so pure-Go DNS reads $filesDir/etc/resolv.conf
+     * (cwd=$filesDir) without mutating runtime/bin/agy-byom or requiring LD_PRELOAD.
      */
     private static File prepareDnsPatchedBinary(File srcBin, File cfgDir) {
         File dstBin = new File(cfgDir, "agy-byom-dns");
@@ -221,33 +492,66 @@ public final class ByomGatewaySupervisor {
         String expectedStamp = srcBin.length() + ":" + srcBin.lastModified();
         try {
             if (dstBin.isFile() && dstBin.length() == srcBin.length() && stampFile.isFile()) {
-                byte[] sb = readAllBytes(stampFile);
-                if (expectedStamp.equals(new String(sb, StandardCharsets.UTF_8).trim())) {
+                String existing = readTextUpTo(stampFile, 256).trim();
+                if (expectedStamp.equals(existing)) {
                     FileModeUtil.setExec(dstBin);
                     return dstBin;
                 }
             }
-            byte[] data = readAllBytes(srcBin);
             byte[] target = "etc//resolv.conf".getBytes(StandardCharsets.US_ASCII); // 16 bytes
             byte[] n1 = "/etc/resolv.conf".getBytes(StandardCharsets.US_ASCII);     // 16 bytes
             byte[] n2 = "/proc/self/fd/99".getBytes(StandardCharsets.US_ASCII);     // 16 bytes
-            int patched = replaceInPlace(data, n1, target) + replaceInPlace(data, n2, target);
+            int overlap = target.length - 1;
+
             File tmp = new File(cfgDir, "agy-byom-dns.tmp");
-            try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                fos.write(data);
+            int patched = 0;
+            byte[] window = new byte[STREAM_CHUNK_BYTES + overlap];
+            int carry = 0;
+
+            try (BufferedInputStream in = new BufferedInputStream(new FileInputStream(srcBin), STREAM_CHUNK_BYTES);
+                 FileOutputStream fos = new FileOutputStream(tmp);
+                 BufferedOutputStream out = new BufferedOutputStream(fos, STREAM_CHUNK_BYTES)) {
+                int n;
+                while ((n = in.read(window, carry, STREAM_CHUNK_BYTES)) != -1) {
+                    int valid = carry + n;
+                    if (valid <= overlap) {
+                        carry = valid;
+                        continue;
+                    }
+                    int patchLimit = valid - overlap;
+                    patched += replaceInRange(window, patchLimit, n1, target);
+                    patched += replaceInRange(window, patchLimit, n2, target);
+                    out.write(window, 0, patchLimit);
+                    System.arraycopy(window, patchLimit, window, 0, overlap);
+                    carry = overlap;
+                }
+                if (carry > 0) {
+                    patched += replaceInRange(window, carry, n1, target);
+                    patched += replaceInRange(window, carry, n2, target);
+                    out.write(window, 0, carry);
+                }
+                out.flush();
                 fos.getFD().sync();
             }
-            FileModeUtil.setExec(tmp);
-            if (dstBin.exists()) {
-                dstBin.delete();
+
+            if (patched == 0) {
+                Log.w(TAG, "agy-byom-dns warning: 0 resolv.conf literal(s) patched; check upstream binary layout");
+            } else {
+                Log.i(TAG, "prepared agy-byom-dns (patched " + patched + " resolv.conf literal(s))");
             }
+            FileModeUtil.setExec(tmp);
             if (!tmp.renameTo(dstBin)) {
-                Log.w(TAG, "rename agy-byom-dns failed; falling back to srcBin");
-                return srcBin;
+                if (dstBin.exists()) {
+                    dstBin.delete();
+                }
+                if (!tmp.renameTo(dstBin)) {
+                    tmp.delete();
+                    Log.w(TAG, "rename agy-byom-dns failed; falling back to srcBin");
+                    return srcBin;
+                }
             }
             FileModeUtil.setExec(dstBin);
             AtomicFileWriter.writeText(stampFile, expectedStamp + "\n");
-            Log.i(TAG, "prepared agy-byom-dns (patched " + patched + " resolv.conf literal(s))");
             return dstBin;
         } catch (Throwable t) {
             Log.w(TAG, "prepareDnsPatchedBinary failed, using srcBin: " + t.getMessage());
@@ -255,14 +559,22 @@ public final class ByomGatewaySupervisor {
         }
     }
 
-    private static int replaceInPlace(byte[] buf, byte[] needle, byte[] repl) {
+    /**
+     * Replaces occurrences of {@code needle} whose match starts before {@code startLimit}
+     * inside {@code buf[0..buf.length)} (caller ensures {@code buf} has {@code needle.length - 1}
+     * overlap bytes available past {@code startLimit} when not at EOF).
+     */
+    private static int replaceInRange(byte[] buf, int startLimit, byte[] needle, byte[] repl) {
         if (needle.length != repl.length || needle.length == 0) {
+            return 0;
+        }
+        int maxStart = Math.min(startLimit - 1, buf.length - needle.length);
+        if (maxStart < 0) {
             return 0;
         }
         int hits = 0;
         byte first = needle[0];
-        int limit = buf.length - needle.length;
-        for (int i = 0; i <= limit; i++) {
+        for (int i = 0; i <= maxStart; i++) {
             if (buf[i] != first) {
                 continue;
             }
@@ -282,15 +594,17 @@ public final class ByomGatewaySupervisor {
         return hits;
     }
 
-    private static byte[] readAllBytes(File file) throws Exception {
+    private static String readTextUpTo(File file, int maxBytes) throws IOException {
         try (FileInputStream fis = new FileInputStream(file);
-             ByteArrayOutputStream bos = new ByteArrayOutputStream((int) Math.min(file.length(), 16 * 1024 * 1024))) {
-            byte[] chunk = new byte[65536];
+             ByteArrayOutputStream bos = new ByteArrayOutputStream(Math.min((int) file.length(), 4096))) {
+            byte[] chunk = new byte[Math.min(maxBytes, 8192)];
+            int total = 0;
             int n;
-            while ((n = fis.read(chunk)) != -1) {
+            while (total < maxBytes && (n = fis.read(chunk, 0, Math.min(chunk.length, maxBytes - total))) != -1) {
                 bos.write(chunk, 0, n);
+                total += n;
             }
-            return bos.toByteArray();
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 
@@ -311,44 +625,46 @@ public final class ByomGatewaySupervisor {
     private static void seedConfigIfNeeded(File cfgDir, File appDataDir) {
         File cfgFile = new File(cfgDir, "config.json");
         if (cfgFile.isFile() && cfgFile.length() > 10) {
+            if (cfgFile.length() > MAX_CONFIG_BYTES) {
+                Log.w(TAG, "config.json exceeds " + MAX_CONFIG_BYTES + " bytes; skipping auto-patch");
+                return;
+            }
             // Ensure hubSettingsPath points to appDataDir/settings.json without overwriting user providers.
-            try (FileInputStream fis = new FileInputStream(cfgFile)) {
-                byte[] buf = new byte[(int) Math.min(cfgFile.length(), 256 * 1024)];
-                int n = fis.read(buf);
-                if (n > 0) {
-                    JSONObject root = new JSONObject(new String(buf, 0, n, StandardCharsets.UTF_8));
-                    boolean changed = false;
-                    JSONObject server = root.optJSONObject("server");
-                    if (server == null) {
-                        server = new JSONObject();
-                        root.put("server", server);
-                        changed = true;
-                    }
-                    if (!server.has("host")) {
-                        server.put("host", "127.0.0.1");
-                        changed = true;
-                    }
-                    if (server.optInt("port", 0) != PORT) {
-                        server.put("port", PORT);
-                        changed = true;
-                    }
-                    JSONObject agy = root.optJSONObject("antigravity");
-                    if (agy == null) {
-                        agy = new JSONObject();
-                        root.put("antigravity", agy);
-                        changed = true;
-                    }
-                    String targetHub = new File(appDataDir, "settings.json").getAbsolutePath();
-                    if (!targetHub.equals(agy.optString("hubSettingsPath", ""))) {
-                        agy.put("hubSettingsPath", targetHub);
-                        changed = true;
-                    }
-                    if (changed) {
-                        AtomicFileWriter.writeText(cfgFile, root.toString(2) + "\n");
-                        chmod0600(cfgFile);
-                    }
+            try {
+                String raw = readTextUpTo(cfgFile, MAX_CONFIG_BYTES);
+                JSONObject root = new JSONObject(raw);
+                boolean changed = false;
+                JSONObject server = root.optJSONObject("server");
+                if (server == null) {
+                    server = new JSONObject();
+                    root.put("server", server);
+                    changed = true;
                 }
-            } catch (Throwable ignored) {
+                if (!server.has("host")) {
+                    server.put("host", "127.0.0.1");
+                    changed = true;
+                }
+                if (server.optInt("port", 0) != PORT) {
+                    server.put("port", PORT);
+                    changed = true;
+                }
+                JSONObject agy = root.optJSONObject("antigravity");
+                if (agy == null) {
+                    agy = new JSONObject();
+                    root.put("antigravity", agy);
+                    changed = true;
+                }
+                String targetHub = new File(appDataDir, "settings.json").getAbsolutePath();
+                if (!targetHub.equals(agy.optString("hubSettingsPath", ""))) {
+                    agy.put("hubSettingsPath", targetHub);
+                    changed = true;
+                }
+                if (changed) {
+                    AtomicFileWriter.writeText(cfgFile, root.toString(2) + "\n");
+                    chmod0600(cfgFile);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "failed to parse/update existing config.json: " + t.getMessage());
             }
             return;
         }
@@ -386,18 +702,82 @@ public final class ByomGatewaySupervisor {
         }
     }
 
+    private static void chmod0644(File file) {
+        try {
+            android.system.Os.chmod(file.getAbsolutePath(), 0644);
+        } catch (Throwable ignored) {
+            file.setReadable(true, false);
+            file.setWritable(false, false);
+            file.setWritable(true, true);
+        }
+    }
+
+    private static String redactSecrets(String line) {
+        if (line == null || line.isEmpty()) {
+            return "";
+        }
+        String s = BEARER_SECRET_PATTERN.matcher(line).replaceAll("$1[REDACTED]");
+        return API_KEY_SECRET_PATTERN.matcher(s).replaceAll("[REDACTED]");
+    }
+
     private static void drainLog(Process proc, File logFile) {
+        Writer w = null;
         try (BufferedReader br = new BufferedReader(
-                new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8));
-             Writer w = new OutputStreamWriter(new FileOutputStream(logFile, true), StandardCharsets.UTF_8)) {
+                new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+            synchronized (LOG_LOCK) {
+                w = openRotatedLogWriter(logFile);
+            }
             String line;
+            long writtenBytes = logFile.exists() ? logFile.length() : 0L;
             while ((line = br.readLine()) != null) {
-                Log.d(TAG, line);
-                w.write(line);
-                w.write('\n');
-                w.flush();
+                String safeLine = redactSecrets(line);
+                synchronized (LOG_LOCK) {
+                    if (writtenBytes >= MAX_LOG_BYTES) {
+                        closeQuietly(w);
+                        rotateLogFile(logFile);
+                        w = openRotatedLogWriter(logFile);
+                        writtenBytes = 0L;
+                    }
+                    if (w != null) {
+                        w.write(safeLine);
+                        w.write('\n');
+                        w.flush();
+                        writtenBytes += safeLine.length() + 1L;
+                    }
+                }
             }
         } catch (Throwable ignored) {
+        } finally {
+            closeQuietly(w);
+        }
+    }
+
+    private static Writer openRotatedLogWriter(File logFile) throws IOException {
+        if (logFile.isFile() && logFile.length() >= MAX_LOG_BYTES) {
+            rotateLogFile(logFile);
+        }
+        return new OutputStreamWriter(new FileOutputStream(logFile, true), StandardCharsets.UTF_8);
+    }
+
+    private static void rotateLogFile(File logFile) {
+        try {
+            File backup = new File(logFile.getParentFile(), logFile.getName() + ".1");
+            if (backup.exists()) {
+                backup.delete();
+            }
+            if (!logFile.renameTo(backup)) {
+                new FileOutputStream(logFile, false).close();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void closeQuietly(Writer w) {
+        if (w != null) {
+            try {
+                w.close();
+            } catch (Throwable ignored) {
+            }
         }
     }
 

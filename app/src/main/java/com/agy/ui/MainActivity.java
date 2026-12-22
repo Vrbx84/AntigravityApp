@@ -49,7 +49,9 @@ public class MainActivity extends Activity
         implements WebViewHost.Listener, AgyWebChromeClient.FileChooserCallback {
 
     private static final String TAG = "MainActivity";
-    public static final String EXTRA_APPLY_OTA_UPDATE = "com.agy.extra.APPLY_OTA_UPDATE";
+    private static final String ONBOARDING_PREFS = "agy_onboarding_prefs";
+    private static final String KEY_STORAGE_PROMPTED = "storage_prompted";
+    private static final String KEY_BATTERY_PROMPTED = "battery_prompted";
     private static final int REQUEST_STORAGE = 100;
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final int REQUEST_AUDIO_PERMISSION = 1003;
@@ -157,7 +159,6 @@ public class MainActivity extends Activity
         webViewHost = new WebViewHost(this, themeManager, oauthManager, androidBridge, this);
         webViewHost.setListener(this);
         com.agy.ui.webview.WebViewLifecycle.resumeTimers(webViewHost.getWebView());
-        com.agy.update.AppUpdateManager.getInstance(this).attachWebView(webViewHost.getWebView());
         com.agy.backup.BackupManager.getInstance(this).attachWebView(webViewHost.getWebView());
 
         rootLayout = new FrameLayout(this);
@@ -186,7 +187,6 @@ public class MainActivity extends Activity
         startCoreService();
 
         handler.postDelayed(pollServer, 30);
-        handleUpdateNotificationIntent(getIntent());
     }
 
     private void startCoreService() {
@@ -244,22 +244,10 @@ public class MainActivity extends Activity
     @Override
     public void onPageFinished(String url) {
         Log.i(TAG, "onPageFinished " + url);
-        com.agy.update.AppUpdateManager.getInstance(this).onWebViewPageFinished(getWebView());
     }
 
     public WebView getWebView() {
         return webViewHost != null ? webViewHost.getWebView() : null;
-    }
-
-    private void handleUpdateNotificationIntent(Intent intent) {
-        if (intent != null && intent.getBooleanExtra(EXTRA_APPLY_OTA_UPDATE, false)) {
-            String nonce = intent.getStringExtra(com.agy.update.AppUpdateManager.EXTRA_OTA_NONCE);
-            intent.removeExtra(EXTRA_APPLY_OTA_UPDATE);
-            intent.removeExtra(com.agy.update.AppUpdateManager.EXTRA_OTA_NONCE);
-            if (com.agy.update.AppUpdateManager.OTA_INTENT_NONCE.equals(nonce)) {
-                handler.postDelayed(() -> com.agy.update.AppUpdateManager.getInstance(this).applyUpdate(), 250);
-            }
-        }
     }
 
     /** Idempotent; called by AndroidBridge.onUiReady() on the main thread. */
@@ -374,7 +362,6 @@ public class MainActivity extends Activity
             androidBridge.setActivity(null);
         }
         WebView wv = getWebView();
-        com.agy.update.AppUpdateManager.getInstance(this).detachWebView(wv);
         com.agy.backup.BackupManager.getInstance(this).detachWebView(wv);
         AppLifecycle.destroy(handler);
         destroyWebViewQuietly(wv);
@@ -415,7 +402,6 @@ public class MainActivity extends Activity
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleUpdateNotificationIntent(intent);
     }
 
     @Override
@@ -464,8 +450,6 @@ public class MainActivity extends Activity
         handler.post(pollServer);
         if (webViewHost != null) {
             AppLifecycle.resume(webViewHost.getWebView());
-            com.agy.update.AppUpdateManager.getInstance(this)
-                    .onActivityResumed(this, webViewHost.getWebView());
         }
         refreshTheme();
         syncForegroundNotificationIfPermitted();
@@ -499,18 +483,15 @@ public class MainActivity extends Activity
             return;
         }
         List<String> needed = new ArrayList<>();
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            needed.add(android.Manifest.permission.RECORD_AUDIO);
-        }
+        // RECORD_AUDIO is requested lazily when the user invokes voice/mic features.
         if (Build.VERSION.SDK_INT >= 33) {
             if (checkSelfPermission("android.permission.POST_NOTIFICATIONS")
                     != PackageManager.PERMISSION_GRANTED) {
                 needed.add("android.permission.POST_NOTIFICATIONS");
             }
         }
+        startupAudioPermissionRequested = true;
         if (!needed.isEmpty()) {
-            startupAudioPermissionRequested = true;
             try {
                 requestPermissions(needed.toArray(new String[0]), REQUEST_AUDIO_PERMISSION);
             } catch (Throwable ignored) {
@@ -523,7 +504,8 @@ public class MainActivity extends Activity
         if (webViewHost != null && webViewHost.getWebView() != null) {
             String resolved = themeManager != null ? themeManager.getTheme() : "light";
             webViewHost.getWebView().evaluateJavascript(
-                    "window.__AG_RESOLVED_THEME__='" + resolved + "'; window.__agOnSystemThemeChanged && window.__agOnSystemThemeChanged();", null);
+                    "window.__AG_RESOLVED_THEME__=" + org.json.JSONObject.quote(resolved)
+                            + "; window.__agOnSystemThemeChanged && window.__agOnSystemThemeChanged();", null);
         }
     }
 
@@ -538,30 +520,37 @@ public class MainActivity extends Activity
     }
 
     private void requestStoragePermissions() {
+        android.content.SharedPreferences prefs = getSharedPreferences(ONBOARDING_PREFS, MODE_PRIVATE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                if (!android.os.Environment.isExternalStorageManager()) {
+            if (!android.os.Environment.isExternalStorageManager()
+                    && !prefs.getBoolean(KEY_STORAGE_PROMPTED, false)) {
+                prefs.edit().putBoolean(KEY_STORAGE_PROMPTED, true).apply();
+                try {
                     Intent intent = new Intent(
                             android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
                     intent.setData(Uri.parse("package:" + getPackageName()));
                     startActivity(intent);
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(
+                                android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    } catch (Exception ignored) {
+                    }
                 }
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(
-                            android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                } catch (Exception ignored) {
-                }
+                return;
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+            if ((checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
                     != PackageManager.PERMISSION_GRANTED
                     || checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
+                    != PackageManager.PERMISSION_GRANTED)
+                    && !prefs.getBoolean(KEY_STORAGE_PROMPTED, false)) {
+                prefs.edit().putBoolean(KEY_STORAGE_PROMPTED, true).apply();
                 requestPermissions(new String[]{
                         android.Manifest.permission.READ_EXTERNAL_STORAGE,
                         android.Manifest.permission.WRITE_EXTERNAL_STORAGE
                 }, REQUEST_STORAGE);
+                return;
             }
         }
         requestBatteryOptimizationExemption();
@@ -569,11 +558,16 @@ public class MainActivity extends Activity
 
     private void requestBatteryOptimizationExemption() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            android.content.SharedPreferences prefs = getSharedPreferences(ONBOARDING_PREFS, MODE_PRIVATE);
+            if (prefs.getBoolean(KEY_BATTERY_PROMPTED, false)) {
+                return;
+            }
             try {
                 android.os.PowerManager pm =
                         (android.os.PowerManager) getSystemService(POWER_SERVICE);
                 String pkg = getPackageName();
                 if (pm != null && !pm.isIgnoringBatteryOptimizations(pkg)) {
+                    prefs.edit().putBoolean(KEY_BATTERY_PROMPTED, true).apply();
                     Intent intent = new Intent(
                             android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
                     intent.setData(Uri.parse("package:" + pkg));

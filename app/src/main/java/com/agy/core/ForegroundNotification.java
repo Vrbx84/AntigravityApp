@@ -60,10 +60,17 @@ public final class ForegroundNotification {
             iconId = android.R.drawable.stat_notify_sync;
         }
 
+        CharSequence label = null;
+        try {
+            label = service.getApplicationInfo().loadLabel(service.getPackageManager());
+        } catch (Throwable ignored) {
+        }
+        String appTitle = (label != null && label.length() > 0) ? label.toString() : "Antigravity";
+
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(service, CHANNEL_ID)
                 : new Notification.Builder(service);
-        builder.setContentTitle("Antigravity")
+        builder.setContentTitle(appTitle)
                 .setContentText(runningTxt)
                 .setSmallIcon(iconId)
                 .setContentIntent(openPi)

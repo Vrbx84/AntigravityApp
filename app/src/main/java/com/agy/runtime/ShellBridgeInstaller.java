@@ -578,10 +578,6 @@ public final class ShellBridgeInstaller {
         sb.append("printf '%s\\n' \"$URL\" >> ").append(queuePath).append(" 2>/dev/null || true\n");
         sb.append("if [ -x /system/bin/am ]; then\n");
         sb.append("  /system/bin/am broadcast -a com.agy.ACTION_OPEN_URL -p ").append(pkg).append(" --es url \"$URL\" >/dev/null 2>&1 || true\n");
-        if (!"com.agy".equals(pkg)) {
-            sb.append("  /system/bin/am broadcast -a com.agy.ACTION_OPEN_URL -p com.agy --es url \"$URL\" >/dev/null 2>&1 || true\n");
-        }
-        sb.append("  /system/bin/am start -a android.intent.action.VIEW -d \"$URL\" >/dev/null 2>&1 || true\n");
         sb.append("fi\n");
         sb.append("exit 0\n");
         writeScript(bridge, sb.toString());

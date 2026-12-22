@@ -50,8 +50,11 @@ public final class CoreEnvironment {
         env.put("LC_ALL", "C.UTF-8");
         // Pure-Go resolver keeps DNS independent of Android's missing /etc.
         String godebug = env.get("GODEBUG");
-        env.put("GODEBUG", godebug == null || godebug.isEmpty()
-                ? "netdns=go" : godebug + ",netdns=go");
+        if (godebug == null || godebug.isEmpty()) {
+            env.put("GODEBUG", "netdns=go");
+        } else if (!godebug.contains("netdns=")) {
+            env.put("GODEBUG", godebug + ",netdns=go");
+        }
         // Soft memory limit for the Go runtime GC: keeps RSS bounded on mobile
         // without dropping features or causing OOM when the heap is below the limit.
         String goMemLimit = env.get("GOMEMLIMIT");
@@ -75,6 +78,20 @@ public final class CoreEnvironment {
             String existingKey = env.get("GOOGLE_API_KEY");
             if (existingKey == null || existingKey.isEmpty()) {
                 env.put("GOOGLE_API_KEY", "agy-byom-local");
+            }
+            // Wire combined CA bundle (runtime public CAs + agy-byom local CA) so Go/gRPC
+            // voice dictation (StreamVoice / AICode HTTP/2 TLS) trusts 127.0.0.1:24181
+            // instead of failing with "exempt 127.0.0.1 from TLS inspection".
+            File byomCaBundle = ByomGatewaySupervisor.getCertBundleFile(files);
+            if (byomCaBundle != null) {
+                String bundlePath = byomCaBundle.getAbsolutePath();
+                env.put("SSL_CERT_FILE", bundlePath);
+                env.put("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", bundlePath);
+                Log.i(TAG, "core env: SSL_CERT_FILE wired to combined BYOM bundle " + bundlePath);
+            }
+            File byomLocalCa = ByomGatewaySupervisor.getLocalCaCertFile(files);
+            if (byomLocalCa != null) {
+                env.put("NODE_EXTRA_CA_CERTS", byomLocalCa.getAbsolutePath());
             }
             Log.i(TAG, "core env: routing models via BYOM gateway " + ByomGatewaySupervisor.GATEWAY_URL);
         }

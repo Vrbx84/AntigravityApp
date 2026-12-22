@@ -4,6 +4,7 @@ import android.net.Uri;
 import android.util.Log;
 import android.webkit.WebResourceResponse;
 
+import com.agy.core.ByomGatewaySupervisor;
 import com.agy.util.LoopbackHost;
 import com.agy.util.MimeTypes;
 
@@ -138,7 +139,7 @@ public final class SidecarLoopbackProxy {
             return null;
         }
         int port = uri.getPort();
-        if (port <= 0 || port == enginePort) {
+        if (port <= 0 || port == enginePort || port == ByomGatewaySupervisor.PORT) {
             return null;
         }
         if (reqHeaders != null) {
@@ -465,10 +466,30 @@ public final class SidecarLoopbackProxy {
                 + "var S=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){"
                 + "try{if(this.__agyTok)this.setRequestHeader(\"x-sidecar-token\",this.__agyTok)}catch(e){}"
                 + "return S.apply(this,arguments)}})();</script>";
-        int headIdx = html.toLowerCase(Locale.US).indexOf("<head>");
-        if (headIdx >= 0) {
-            int insertPos = headIdx + "<head>".length();
-            return html.substring(0, insertPos) + snippet + html.substring(insertPos);
+        String lowerHtml = html.toLowerCase(Locale.US);
+        int headOpen = lowerHtml.indexOf("<head");
+        while (headOpen >= 0) {
+            int afterTag = headOpen + "<head".length();
+            if (afterTag < lowerHtml.length()) {
+                char next = lowerHtml.charAt(afterTag);
+                if (next == '>' || next == ' ' || next == '\t' || next == '\n' || next == '\r' || next == '/') {
+                    int headEnd = lowerHtml.indexOf('>', afterTag);
+                    if (headEnd >= 0) {
+                        int insertPos = headEnd + 1;
+                        return html.substring(0, insertPos) + snippet + html.substring(insertPos);
+                    }
+                    break;
+                }
+            }
+            headOpen = lowerHtml.indexOf("<head", afterTag);
+        }
+        int doctypeIdx = lowerHtml.indexOf("<!doctype");
+        if (doctypeIdx >= 0) {
+            int doctypeEnd = lowerHtml.indexOf('>', doctypeIdx);
+            if (doctypeEnd >= 0) {
+                int insertPos = doctypeEnd + 1;
+                return html.substring(0, insertPos) + snippet + html.substring(insertPos);
+            }
         }
         return snippet + html;
     }
