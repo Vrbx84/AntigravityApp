@@ -69,6 +69,13 @@ public final class CoreEnvironment {
             env.put("GOOGLE_GEMINI_BASE_URL", ByomGatewaySupervisor.GATEWAY_URL);
             env.put("AICODE_ENDPOINT_URL", ByomGatewaySupervisor.GATEWAY_URL);
             env.put("AGY_BYOM_URL", ByomGatewaySupervisor.GATEWAY_URL);
+            // Required local placeholder so google/genai SDK builds the client
+            // targeting 127.0.0.1:24181 (real provider keys live in agy-byom).
+            // Deliberately omits GEMINI_API_KEY per agy-byom #62.
+            String existingKey = env.get("GOOGLE_API_KEY");
+            if (existingKey == null || existingKey.isEmpty()) {
+                env.put("GOOGLE_API_KEY", "agy-byom-local");
+            }
             Log.i(TAG, "core env: routing models via BYOM gateway " + ByomGatewaySupervisor.GATEWAY_URL);
         }
         File xdgOpen = new File(bin, "xdg-open");

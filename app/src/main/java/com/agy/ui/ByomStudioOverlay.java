@@ -87,6 +87,9 @@ public final class ByomStudioOverlay {
             return;
         }
         ensureModalCreated();
+        if (fabPill != null) {
+            fabPill.setVisibility(View.GONE);
+        }
         modalContainer.setVisibility(View.VISIBLE);
         modalContainer.bringToFront();
         open = true;
@@ -125,6 +128,7 @@ public final class ByomStudioOverlay {
             modalContainer.setVisibility(View.GONE);
         }
         if (fabPill != null) {
+            fabPill.setVisibility(View.VISIBLE);
             fabPill.bringToFront();
         }
     }
