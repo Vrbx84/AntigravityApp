@@ -1,0 +1,124 @@
+name: Build & Release Antigravity
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'App Creator/AntigravityBYOKApp/AntigravityApp/**'
+      - '.github/workflows/antigravity-build.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'App Creator/AntigravityBYOKApp/AntigravityApp/**'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Version name (e.g., 1.0.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  APP_DIR: App Creator/AntigravityBYOKApp/AntigravityApp
+  GRADLE_VERSION: 9.3.1
+
+jobs:
+  build:
+    name: Build Release APK
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: 35
+          ndk-version: r27c
+          build-tools-version: 35.0.0
+
+      - name: Make gradlew executable
+        run: |
+          cd ${{ env.APP_DIR }}
+          chmod +x gradlew
+
+      - name: Verify Gradle Wrapper
+        run: |
+          cd ${{ env.APP_DIR }}
+          ./gradlew --version
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Build Release APK
+        run: |
+          cd ${{ env.APP_DIR }}
+          ./gradlew assembleRelease \
+            -PappVersionCode=${{ github.run_number }} \
+            -PappVersionName=${{ github.event.inputs.version_name || format('1.0.{0}', github.run_number) }} \
+            --no-daemon \
+            --stacktrace
+
+      - name: Verify Release APK Signature
+        run: |
+          cd ${{ env.APP_DIR }}
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          echo "APK: $APK_PATH"
+          apksigner verify --print-certs "$APK_PATH"
+          echo "Verification successful"
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: antigravity-release-apk
+          path: ${{ env.APP_DIR }}/app/build/outputs/apk/release/*.apk
+          retention-days: 30
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: antigravity-release-apk
+          path: release-apk
+
+      - name: Rename APK with version
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          mv release-apk/*.apk release-apk/Antigravity-v${VERSION}.apk
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-apk/Antigravity-v${GITHUB_REF_NAME#v}.apk
+          generate_release_notes: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

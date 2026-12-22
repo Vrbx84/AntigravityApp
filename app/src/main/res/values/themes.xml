@@ -1,0 +1,53 @@
+<resources>
+    <!-- Base theme inheriting from Material3 -->
+    <style name="Theme.Antigravity" parent="Theme.Material3.DayNight.NoActionBar">
+        <!-- Customize your theme here -->
+        <item name="colorPrimary">@color/primary_accent</item>
+        <item name="colorPrimaryContainer">@color/primary_accent_container</item>
+        <item name="colorSecondary">@color/secondary_accent</item>
+        <item name="colorSurface">@color/surface_card</item>
+        <item name="colorBackground">@color/canvas_background</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
+        <item name="colorOnSurface">@color/on_surface</item>
+        <item name="colorOnBackground">@color/on_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <!-- Liquid Glass Theme Variants -->
+    <style name="Theme.Antigravity.ObsidianDark" parent="Theme.Antigravity">
+        <item name="canvasBackground">@color/obsidian_canvas_background</item>
+        <item name="primaryText">@color/obsidian_primary_text</item>
+        <item name="secondaryText">@color/obsidian_secondary_text</item>
+        <item name="primaryAccent">@color/obsidian_primary_accent</item>
+        <item name="surfaceCard">@color/obsidian_surface_card</item>
+        <item name="glassTop">@color/obsidian_glass_top</item>
+        <item name="glassBottom">@color/obsidian_glass_bottom</item>
+        <item name="glassBorder">@color/obsidian_glass_border</item>
+    </style>
+
+    <style name="Theme.Antigravity.CrystalLight" parent="Theme.Antigravity">
+        <item name="canvasBackground">@color/crystal_canvas_background</item>
+        <item name="primaryText">@color/crystal_primary_text</item>
+        <item name="secondaryText">@color/crystal_secondary_text</item>
+        <item name="primaryAccent">@color/crystal_primary_accent</item>
+        <item name="surfaceCard">@color/crystal_surface_card</item>
+        <item name="glassTop">@color/crystal_glass_top</item>
+        <item name="glassBottom">@color/crystal_glass_bottom</item>
+        <item name="glassBorder">@color/crystal_glass_border</item>
+    </style>
+
+    <style name="Theme.Antigravity.FrostDark" parent="Theme.Antigravity">
+        <item name="canvasBackground">@color/frost_canvas_background</item>
+        <item name="primaryText">@color/frost_primary_text</item>
+        <item name="secondaryText">@color/frost_secondary_text</item>
+        <item name="primaryAccent">@color/frost_primary_accent</item>
+        <item name="surfaceCard">@color/frost_surface_card</item>
+        <item name="glassTop">@color/frost_glass_top</item>
+        <item name="glassBottom">@color/frost_glass_bottom</item>
+        <item name="glassBorder">@color/frost_glass_border</item>
+    </style>
+</resources>
