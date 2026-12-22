@@ -53,17 +53,19 @@ import com.alam.antigravity.ui.components.ComposerBar
 import com.alam.antigravity.ui.components.IconKind
 import com.alam.antigravity.ui.components.VectorIcon
 import com.alam.antigravity.ui.theme.GlassCard
-import com.alam.antigravity.ui.theme.GlassPill
 import com.alam.antigravity.ui.theme.LocalGlassPalette
+import com.alam.antigravity.voice.VoiceState
 
 @Composable
 fun HomeScreen(
     ui: MainUiState,
     settings: SettingsSnapshot,
+    voice: VoiceState,
     activeModelLabel: String,
-    onSearchAction: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenModels: () -> Unit,
+    onOpenAutomations: () -> Unit,
+    onOpenPlugins: () -> Unit,
     onOpenConversation: (ConversationRecord) -> Unit,
     onNewConversation: (projectId: String?) -> Unit,
     onDeleteConversation: (String) -> Unit,
@@ -74,7 +76,11 @@ fun HomeScreen(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onOpenModelPicker: () -> Unit,
-    onCyclePermission: () -> Unit
+    onCyclePermission: () -> Unit,
+    onAttachFile: () -> Unit,
+    onDictateClick: () -> Unit,
+    onLiveVoiceClick: () -> Unit,
+    onSlashAction: (String) -> Unit
 ) {
     val p = LocalGlassPalette.current
     var showSearch by remember { mutableStateOf(false) }
@@ -99,7 +105,7 @@ fun HomeScreen(
             .navigationBarsPadding()
             .imePadding()
     ) {
-        // Slim Top Bar
+        // Exact Antigravity Slim Top Bar: "A" logo + Search + Settings
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -113,15 +119,10 @@ fun HomeScreen(
             ) {
                 AntigravityLogo(size = 26.dp, primaryColor = p.textPrimary, accentColor = p.accent)
                 Column {
+                    Text("Antigravity", color = p.textPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = "Antigravity",
-                        color = p.textPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (readyCount > 0) "$readyCount BYOK provider${if (readyCount > 1) "s" else ""} ready" else "BYOK setup needed",
-                        color = if (readyCount > 0) p.success else p.textSecondary,
+                        text = if (readyCount > 0) "${settings.agentMode} · $readyCount provider${if (readyCount > 1) "s" else ""}" else "Add BYOK key to start",
+                        color = if (readyCount > 0) p.textSecondary else p.warning,
                         fontSize = 11.sp
                     )
                 }
@@ -137,12 +138,9 @@ fun HomeScreen(
                         .clickable {
                             showSearch = !showSearch
                             if (!showSearch) searchQuery = ""
-                            onSearchAction()
                         },
                     contentAlignment = Alignment.Center
-                ) {
-                    VectorIcon(IconKind.SEARCH, p.textPrimary, size = 17.dp)
-                }
+                ) { VectorIcon(IconKind.SEARCH, p.textPrimary, size = 17.dp) }
                 Box(
                     modifier = Modifier
                         .size(36.dp)
@@ -151,9 +149,7 @@ fun HomeScreen(
                         .border(1.dp, p.glassBorder, CircleShape)
                         .clickable(onClick = onOpenSettings),
                     contentAlignment = Alignment.Center
-                ) {
-                    VectorIcon(IconKind.SETTINGS, p.textPrimary, size = 17.dp)
-                }
+                ) { VectorIcon(IconKind.SETTINGS, p.textPrimary, size = 17.dp) }
             }
         }
 
@@ -171,9 +167,7 @@ fun HomeScreen(
             ) {
                 VectorIcon(IconKind.SEARCH, p.textSecondary, size = 15.dp)
                 Box(modifier = Modifier.weight(1f)) {
-                    if (searchQuery.isEmpty()) {
-                        Text("Search conversations…", color = p.textSecondary, fontSize = 13.5.sp)
-                    }
+                    if (searchQuery.isEmpty()) Text("Search conversations…", color = p.textSecondary, fontSize = 13.5.sp)
                     BasicTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -184,95 +178,35 @@ fun HomeScreen(
                     )
                 }
                 if (searchQuery.isNotEmpty()) {
-                    VectorIcon(
-                        IconKind.CLOSE,
-                        p.textSecondary,
-                        size = 15.dp,
-                        modifier = Modifier.clickable { searchQuery = "" }
-                    )
+                    VectorIcon(IconKind.CLOSE, p.textSecondary, 15.dp, Modifier.clickable { searchQuery = "" })
                 }
             }
         }
 
-        // Scrollable Body
         LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Quick Hub Shortcuts (aligned with blueprint §10)
+            // Exact Quick Links: Automations + Plugins (from screenshot!)
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    GlassCard(
-                        modifier = Modifier.weight(1f),
-                        cornerRadius = 16.dp,
-                        contentPadding = PaddingValues(12.dp),
-                        highlighted = readyCount == 0,
-                        onClick = onOpenModels
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            VectorIcon(IconKind.KEY, p.accent, size = 18.dp)
-                            Column {
-                                Text("Models & Keys", color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = if (readyCount == 0) "Tap to add BYOK" else "${ui.providers.size} configured",
-                                    color = p.textSecondary,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                    }
-                    GlassCard(
-                        modifier = Modifier.weight(1f),
-                        cornerRadius = 16.dp,
-                        contentPadding = PaddingValues(12.dp),
-                        onClick = { onNewConversation(null) }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            VectorIcon(IconKind.PLUS, p.accent, size = 18.dp)
-                            Column {
-                                Text("New Chat", color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                Text(ui.activeSlot.title, color = p.textSecondary, fontSize = 11.sp, maxLines = 1)
-                            }
-                        }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    QuickNavRow(IconKind.CLOCK, "Automations", "${settings.automations.size} saved", onOpenAutomations)
+                    QuickNavRow(IconKind.GRID, "Plugins", "${settings.installedPlugins.size} active", onOpenPlugins)
+                    QuickNavRow(IconKind.KEY, "Models & Usage", if (readyCount == 0) "Setup BYOK" else "$readyCount ready", onOpenModels, highlight = readyCount == 0)
                 }
             }
 
             // Projects Section
             item {
-                SectionHeader(
-                    title = "Projects",
-                    count = ui.projects.size,
-                    expanded = projectsExpanded,
-                    onToggle = { projectsExpanded = !projectsExpanded },
-                    onAdd = { showNewProjectDialog = true }
-                )
+                Spacer(Modifier.height(4.dp))
+                SectionHeader("Projects", ui.projects.size, projectsExpanded, { projectsExpanded = !projectsExpanded }, { showNewProjectDialog = true })
             }
             if (projectsExpanded) {
                 if (ui.projects.isEmpty()) {
                     item {
-                        GlassCard(
-                            cornerRadius = 14.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                            onClick = { showNewProjectDialog = true }
-                        ) {
-                            Text(
-                                text = "Organize chats into project folders — tap + to create one.",
-                                color = p.textSecondary,
-                                fontSize = 12.5.sp
-                            )
+                        GlassCard(cornerRadius = 14.dp, contentPadding = PaddingValues(12.dp), onClick = { showNewProjectDialog = true }) {
+                            Text("Create a project folder for isolated workspace files & chats.", color = p.textSecondary, fontSize = 12.sp)
                         }
                     }
                 } else {
@@ -289,40 +223,14 @@ fun HomeScreen(
 
             // Conversations Section
             item {
-                Spacer(Modifier.height(2.dp))
-                SectionHeader(
-                    title = "Conversations",
-                    count = filteredConversations.size,
-                    expanded = convsExpanded,
-                    onToggle = { convsExpanded = !convsExpanded },
-                    onAdd = { onNewConversation(null) }
-                )
+                Spacer(Modifier.height(4.dp))
+                SectionHeader("Conversations", filteredConversations.size, convsExpanded, { convsExpanded = !convsExpanded }, { onNewConversation(null) })
             }
             if (convsExpanded) {
                 if (filteredConversations.isEmpty()) {
                     item {
-                        GlassCard(
-                            cornerRadius = 14.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = if (searchQuery.isNotBlank()) "No matching conversations." else "Welcome to Antigravity (BYOK)",
-                                    color = p.textPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = if (readyCount == 0) {
-                                        "Step 1: Open Models & Keys and add OpenRouter, NVIDIA NIM, Gemini, Claude, Groq, DeepSeek, or Ollama.\nStep 2: Type any message below to start streaming."
-                                    } else {
-                                        "Ask anything in the floating composer below."
-                                    },
-                                    color = p.textSecondary,
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 18.sp
-                                )
-                            }
+                        GlassCard(cornerRadius = 14.dp, contentPadding = PaddingValues(14.dp)) {
+                            Text("No conversations yet. Type below, use / for actions, or tap the white waveform icon for Live Voice Chat.", color = p.textSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
                         }
                     }
                 } else {
@@ -336,44 +244,30 @@ fun HomeScreen(
                     }
                 }
             }
-
-            // Phase Roadmap Mini Banner (compact & honest)
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    GlassPill(contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)) {
-                        Text(
-                            text = "Phase 1 · BYOK Chat & Vault · Next: Agent Tools & MCP",
-                            color = p.textSecondary,
-                            fontSize = 10.5.sp
-                        )
-                    }
-                }
-            }
         }
 
-        // Pinned Floating Composer
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
+        // Exact Pinned Floating Composer Bar
+        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
             ComposerBar(
                 text = ui.composerText,
                 onTextChange = onComposerChange,
                 activeModelLabel = activeModelLabel,
                 permissionPreset = settings.permissionPreset,
+                agentMode = settings.agentMode,
                 hidePermissionsSelector = settings.hidePermissionsSelector,
+                hideVoiceButton = settings.hideVoiceButton,
                 isStreaming = ui.isStreaming,
+                isDictating = voice.dictating,
+                isLiveVoiceActive = voice.liveActive,
+                workspaceFiles = ui.workspaceFiles,
                 onSend = onSend,
                 onStop = onStop,
                 onOpenModelPicker = onOpenModelPicker,
                 onCyclePermission = onCyclePermission,
-                onNewChatClick = { onNewConversation(null) }
+                onAttachFile = onAttachFile,
+                onDictateClick = onDictateClick,
+                onLiveVoiceClick = onLiveVoiceClick,
+                onSlashAction = onSlashAction
             )
         }
     }
@@ -386,35 +280,13 @@ fun HomeScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
-                        value = newProjectName,
-                        onValueChange = { newProjectName = it },
-                        label = { Text("Project name") },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.accent,
-                            unfocusedBorderColor = p.glassBorderStrong,
-                            focusedTextColor = p.textPrimary,
-                            unfocusedTextColor = p.textPrimary,
-                            focusedLabelColor = p.accent,
-                            unfocusedLabelColor = p.textSecondary,
-                            cursorColor = p.accent
-                        ),
+                        value = newProjectName, onValueChange = { newProjectName = it }, label = { Text("Project name") }, singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = p.accent, unfocusedBorderColor = p.glassBorderStrong, focusedTextColor = p.textPrimary, unfocusedTextColor = p.textPrimary, cursorColor = p.accent),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
-                        value = newProjectDesc,
-                        onValueChange = { newProjectDesc = it },
-                        label = { Text("Description (optional)") },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.accent,
-                            unfocusedBorderColor = p.glassBorderStrong,
-                            focusedTextColor = p.textPrimary,
-                            unfocusedTextColor = p.textPrimary,
-                            focusedLabelColor = p.accent,
-                            unfocusedLabelColor = p.textSecondary,
-                            cursorColor = p.accent
-                        ),
+                        value = newProjectDesc, onValueChange = { newProjectDesc = it }, label = { Text("Description (optional)") }, singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = p.accent, unfocusedBorderColor = p.glassBorderStrong, focusedTextColor = p.textPrimary, unfocusedTextColor = p.textPrimary, cursorColor = p.accent),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -424,129 +296,85 @@ fun HomeScreen(
                     onClick = {
                         if (newProjectName.isNotBlank()) {
                             onCreateProject(newProjectName, newProjectDesc)
-                            newProjectName = ""
-                            newProjectDesc = ""
-                            showNewProjectDialog = false
+                            newProjectName = ""; newProjectDesc = ""; showNewProjectDialog = false
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = p.accent)
-                ) {
-                    Text("Create", color = Color.White)
-                }
+                ) { Text("Create", color = Color.White) }
             },
-            dismissButton = {
-                TextButton(onClick = { showNewProjectDialog = false }) {
-                    Text("Cancel", color = p.textSecondary)
-                }
-            }
+            dismissButton = { TextButton(onClick = { showNewProjectDialog = false }) { Text("Cancel", color = p.textSecondary) } }
         )
     }
 }
 
 @Composable
-private fun SectionHeader(
+private fun QuickNavRow(
+    icon: IconKind,
     title: String,
-    count: Int,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    onAdd: () -> Unit
+    badge: String,
+    onClick: () -> Unit,
+    highlight: Boolean = false
 ) {
     val p = LocalGlassPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (highlight) p.accentSoft else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            VectorIcon(icon, if (highlight) p.accent else p.textSecondary, size = 18.dp)
+            Text(title, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+        Text(badge, color = if (highlight) p.accent else p.textSecondary, fontSize = 11.5.sp)
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, count: Int, expanded: Boolean, onToggle: () -> Unit, onAdd: () -> Unit) {
+    val p = LocalGlassPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onToggle)
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+            modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggle).padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(title, color = p.textSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             Text("$count", color = p.textSecondary.copy(alpha = 0.7f), fontSize = 11.5.sp)
-            VectorIcon(
-                if (expanded) IconKind.CHEVRON_DOWN else IconKind.CHEVRON_RIGHT,
-                p.textSecondary,
-                size = 14.dp
-            )
+            VectorIcon(if (expanded) IconKind.CHEVRON_DOWN else IconKind.CHEVRON_RIGHT, p.textSecondary, size = 14.dp)
         }
         Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(p.glassTop)
-                .clickable(onClick = onAdd),
+            modifier = Modifier.size(28.dp).clip(CircleShape).background(p.glassTop).clickable(onClick = onAdd),
             contentAlignment = Alignment.Center
-        ) {
-            VectorIcon(IconKind.PLUS, p.textSecondary, size = 14.dp)
-        }
+        ) { VectorIcon(IconKind.PLUS, p.textSecondary, size = 14.dp) }
     }
 }
 
 @Composable
-private fun ProjectRow(
-    project: ProjectRecord,
-    chatCount: Int,
-    onNewChatInProject: () -> Unit,
-    onDelete: () -> Unit
-) {
+private fun ProjectRow(project: ProjectRecord, chatCount: Int, onNewChatInProject: () -> Unit, onDelete: () -> Unit) {
     val p = LocalGlassPalette.current
-    GlassCard(
-        cornerRadius = 14.dp,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        onClick = onNewChatInProject
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
+    GlassCard(cornerRadius = 14.dp, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), onClick = onNewChatInProject) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
                 VectorIcon(IconKind.FOLDER, p.accent, size = 18.dp)
                 Column {
-                    Text(
-                        text = project.name,
-                        color = p.textPrimary,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = if (project.description.isNotBlank()) project.description else "$chatCount chat${if (chatCount == 1) "" else "s"}",
-                        color = p.textSecondary,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Text(project.name, color = p.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(project.description.ifBlank { "$chatCount chat${if (chatCount == 1) "" else "s"}" }, color = p.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onNewChatInProject),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onNewChatInProject), contentAlignment = Alignment.Center) {
                     VectorIcon(IconKind.PLUS, p.textSecondary, size = 14.dp)
                 }
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onDelete),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onDelete), contentAlignment = Alignment.Center) {
                     VectorIcon(IconKind.TRASH, p.textSecondary.copy(alpha = 0.7f), size = 14.dp)
                 }
             }
@@ -555,55 +383,17 @@ private fun ProjectRow(
 }
 
 @Composable
-private fun ConversationRow(
-    conv: ConversationRecord,
-    onOpen: () -> Unit,
-    onTogglePin: () -> Unit,
-    onDelete: () -> Unit
-) {
+private fun ConversationRow(conv: ConversationRecord, onOpen: () -> Unit, onTogglePin: () -> Unit, onDelete: () -> Unit) {
     val p = LocalGlassPalette.current
-    GlassCard(
-        cornerRadius = 14.dp,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        highlighted = conv.pinned,
-        onClick = onOpen
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
+    GlassCard(cornerRadius = 14.dp, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp), highlighted = conv.pinned, onClick = onOpen) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
                 VectorIcon(IconKind.CHAT, if (conv.pinned) p.accent else p.textSecondary, size = 16.dp)
-                Text(
-                    text = conv.title,
-                    color = p.textPrimary,
-                    fontSize = 13.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Text(conv.title, color = p.textPrimary, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = formatRelativeAge(conv.updatedAt),
-                    color = p.textSecondary,
-                    fontSize = 11.sp
-                )
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onDelete),
-                    contentAlignment = Alignment.Center
-                ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(formatRelativeAge(conv.updatedAt), color = p.textSecondary, fontSize = 11.sp)
+                Box(modifier = Modifier.size(26.dp).clip(CircleShape).clickable(onClick = onDelete), contentAlignment = Alignment.Center) {
                     VectorIcon(IconKind.TRASH, p.textSecondary.copy(alpha = 0.65f), size = 13.dp)
                 }
             }

@@ -184,4 +184,94 @@ class ProviderRouter(
         }
         res
     }
+
+    fun findDirectSttProvider(): ProviderConfig? {
+        val ready = db.getProviders()
+            .filter { it.enabled && it.requiresKey && vault.hasKey(it.id) && engine.supportsDirectAudioStt(it) }
+        return ready.firstOrNull { it.baseUrl.contains("api.groq.com", ignoreCase = true) }
+            ?: ready.firstOrNull { it.protocol == WireProtocol.GEMINI_NATIVE }
+            ?: ready.firstOrNull { it.baseUrl.contains("api.openai.com", ignoreCase = true) }
+            ?: ready.firstOrNull()
+    }
+
+    fun hasDirectAudioStt(): Boolean = findDirectSttProvider() != null
+
+    suspend fun transcribeWav(wavBytes: ByteArray, languageTag: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            val sttProvider = findDirectSttProvider()
+                ?: return@withContext Result.failure(IllegalStateException("No audio-capable STT key configured"))
+            val apiKey = vault.getKey(sttProvider.id)
+                ?: return@withContext Result.failure(IllegalStateException("Missing API key"))
+            engine.transcribeWav(sttProvider, apiKey, wavBytes, languageTag)
+        }
+
+    suspend fun streamWithCustomSystem(
+        slot: ModelSlot,
+        systemPrompt: String,
+        messages: List<MessageRecord>,
+        onTargetSelected: (ProviderConfig, String) -> Unit = { _, _ -> },
+        onResetPartial: () -> Unit = {},
+        onDelta: (String) -> Unit,
+        onReasoning: (String) -> Unit = {}
+    ): StreamUpdate = withContext(Dispatchers.IO) {
+        val candidates = resolveCandidateChain(slot)
+        if (candidates.isEmpty()) {
+            return@withContext StreamUpdate.Failed(
+                "No ready provider configured. Open Settings → Models & Usage to add an API key and select a model."
+            )
+        }
+        var lastFailure: StreamUpdate.Failed? = null
+        for ((index, target) in candidates.withIndex()) {
+            val (provider, modelId) = target
+            val apiKey = if (provider.requiresKey) vault.getKey(provider.id) else null
+            if (index > 0) onResetPartial()
+            onTargetSelected(provider, modelId)
+            val result = engine.stream(
+                provider = provider,
+                modelId = modelId,
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                messages = messages,
+                onDelta = onDelta,
+                onReasoning = onReasoning
+            )
+            when (result) {
+                is StreamUpdate.Completed -> {
+                    db.recordProviderStats(provider.id, result.latencyMs, result.promptTokens, result.completionTokens, "")
+                    db.insertUsageLog(
+                        UsageLogRecord(
+                            providerId = provider.id,
+                            providerName = provider.displayName,
+                            modelId = modelId,
+                            promptTokens = result.promptTokens,
+                            completionTokens = result.completionTokens,
+                            latencyMs = result.latencyMs,
+                            success = true
+                        )
+                    )
+                    return@withContext result
+                }
+                is StreamUpdate.Failed -> {
+                    db.recordProviderStats(provider.id, 0L, 0, 0, result.message)
+                    db.insertUsageLog(
+                        UsageLogRecord(
+                            providerId = provider.id,
+                            providerName = provider.displayName,
+                            modelId = modelId,
+                            promptTokens = 0,
+                            completionTokens = 0,
+                            latencyMs = 0L,
+                            success = false,
+                            errorSummary = result.message.take(240)
+                        )
+                    )
+                    lastFailure = result
+                    if (result.retryable && index < candidates.lastIndex) continue
+                    return@withContext result
+                }
+                else -> Unit
+            }
+        }
+        lastFailure ?: StreamUpdate.Failed("All providers failed.")
+    }
 }

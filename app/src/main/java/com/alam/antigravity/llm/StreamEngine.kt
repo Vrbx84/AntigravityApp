@@ -2,11 +2,13 @@ package com.alam.antigravity.llm
 
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Base64
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
@@ -85,6 +87,141 @@ class StreamEngine(
                 statusCode = res.statusCode
             )
             else -> PingResult(false, System.currentTimeMillis() - start, "Unexpected response.")
+        }
+    }
+
+    fun supportsDirectAudioStt(provider: ProviderConfig): Boolean {
+        val base = provider.baseUrl.lowercase()
+        val model = provider.selectedModel.lowercase()
+        return provider.protocol == WireProtocol.GEMINI_NATIVE ||
+            base.contains("api.groq.com") ||
+            base.contains("api.openai.com") ||
+            (base.contains("openrouter.ai") && model.contains("gemini"))
+    }
+
+    fun transcribeWav(
+        provider: ProviderConfig,
+        apiKey: String,
+        wavBytes: ByteArray,
+        languageTag: String
+    ): Result<String> = runCatching {
+        val base = provider.normalizedBaseUrl()
+        if (provider.protocol == WireProtocol.GEMINI_NATIVE) {
+            val cleanModel = provider.selectedModel.removePrefix("models/").ifBlank { "gemini-2.5-flash" }
+            val url = "$base/models/$cleanModel:generateContent"
+            val b64 = Base64.encodeToString(wavBytes, Base64.NO_WRAP)
+            val genCfg = JSONObject()
+                .put("temperature", 0.0)
+                .put("maxOutputTokens", 120)
+            when {
+                cleanModel.contains("gemini-3", ignoreCase = true) ->
+                    genCfg.put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
+                cleanModel.contains("2.5-flash", ignoreCase = true) ->
+                    genCfg.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+            }
+            val parts = JSONArray().apply {
+                put(
+                    JSONObject().put(
+                        "text",
+                        "Transcribe only the exact spoken words in English, Hindi, or Hinglish. " +
+                            "Output ONLY the spoken transcript, no quotes or commentary. " +
+                            "If only silence or noise, return an empty string."
+                    )
+                )
+                put(
+                    JSONObject().put(
+                        "inline_data",
+                        JSONObject().put("mime_type", "audio/wav").put("data", b64)
+                    )
+                )
+            }
+            val body = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                .put("generationConfig", genCfg)
+
+            fun runCall(): okhttp3.Response {
+                val req = Request.Builder()
+                    .url(url)
+                    .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .header(provider.authHeaderName.ifBlank { "x-goog-api-key" }, "${provider.authPrefix}$apiKey")
+                    .also { b -> provider.extraHeadersMap().forEach { (k, v) -> b.header(k, v) } }
+                    .build()
+                return client.newCall(req).execute()
+            }
+
+            runCall().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val textBody = if (resp.code == 400 && genCfg.has("thinkingConfig")) {
+                    genCfg.remove("thinkingConfig")
+                    runCall().use { retry ->
+                        val rRaw = retry.body?.string().orEmpty()
+                        if (!retry.isSuccessful) error("STT HTTP ${retry.code}: ${rRaw.take(160)}")
+                        rRaw
+                    }
+                } else {
+                    if (!resp.isSuccessful) error("STT HTTP ${resp.code}: ${raw.take(160)}")
+                    raw
+                }
+                val partsOut = JSONObject(textBody)
+                    .optJSONArray("candidates")?.optJSONObject(0)
+                    ?.optJSONObject("content")?.optJSONArray("parts")
+                val out = buildString {
+                    if (partsOut != null) {
+                        for (i in 0 until partsOut.length()) {
+                            append(partsOut.optJSONObject(i)?.optString("text").orEmpty())
+                        }
+                    }
+                }
+                return@runCatching out.trim().trim('"', '\'').trim()
+            }
+        }
+
+        val req = when {
+            base.contains("api.groq.com") || base.contains("api.openai.com") -> {
+                val model = if (base.contains("api.groq.com")) "whisper-large-v3-turbo" else "whisper-1"
+                val mp = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("file", "speech.wav", wavBytes.toRequestBody("audio/wav".toMediaType()))
+                    .addFormDataPart("model", model)
+                    .addFormDataPart("temperature", "0")
+                    .apply { if (languageTag.startsWith("hi")) addFormDataPart("language", "hi") }
+                    .build()
+                Request.Builder()
+                    .url("$base/audio/transcriptions")
+                    .post(mp)
+                    .also { applyAuthAndHeaders(it, provider, apiKey) }
+                    .build()
+            }
+            base.contains("openrouter.ai") && provider.selectedModel.contains("gemini", ignoreCase = true) -> {
+                val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+                val b64 = Base64.encodeToString(wavBytes, Base64.NO_WRAP)
+                val contentArr = JSONArray().apply {
+                    put(JSONObject().put("type", "text").put("text", "Transcribe only the exact spoken words. Empty if silence."))
+                    put(JSONObject().put("type", "input_audio").put("input_audio", JSONObject().put("data", b64).put("format", "wav")))
+                }
+                val body = JSONObject()
+                    .put("model", provider.selectedModel)
+                    .put("temperature", 0.0)
+                    .put("max_tokens", 120)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
+                Request.Builder()
+                    .url(url)
+                    .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .also { applyAuthAndHeaders(it, provider, apiKey) }
+                    .build()
+            }
+            else -> error("No direct STT endpoint for ${provider.displayName}")
+        }
+
+        client.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("STT HTTP ${resp.code}: ${raw.take(160)}")
+            val obj = JSONObject(raw)
+            val txt = if (base.contains("api.groq.com") || base.contains("api.openai.com")) {
+                obj.optString("text", "")
+            } else {
+                obj.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+            }
+            txt.trim().trim('"', '\'').trim()
         }
     }
 

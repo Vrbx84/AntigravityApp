@@ -5,7 +5,24 @@ import com.alam.antigravity.llm.ModelSlot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
+
+data class AutomationItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val prompt: String,
+    val scheduleLabel: String = "Manual / On-demand",
+    val enabled: Boolean = true,
+    val lastRunMs: Long = 0L
+)
+
+data class EnvVarItem(
+    val key: String,
+    val value: String,
+    val isNetworkSecret: Boolean = false
+)
 
 data class SettingsSnapshot(
     val themeId: String = "OBSIDIAN_DARK",
@@ -16,18 +33,49 @@ data class SettingsSnapshot(
     val sendBehavior: String = "IMMEDIATE", // IMMEDIATE | QUEUE
     val language: String = "AUTO", // AUTO | EN | HI | HINGLISH
     val permissionPreset: String = "REVIEW", // REVIEW | AUTO | TURBO
+    val agentMode: String = "AGENT", // AGENT | PLAN | CHAT
     val hidePermissionsSelector: Boolean = false,
     val hideVoiceButton: Boolean = false,
     val showContextIndicator: Boolean = true,
+    val autoStopIdleMin: Int = 15,
+    val holdWakeLock: Boolean = false,
+    val notifyAgentDone: Boolean = true,
+    val notifySounds: Boolean = false,
+    val notifyVolume: Int = 80,
+    val voiceLanguage: String = "en-IN",
+    val speakReplies: Boolean = true,
+    val voiceRate: Float = 1.05f,
+    val jsPolicy: String = "REQUEST_REVIEW", // REQUEST_REVIEW | ALLOW | BLOCK
+    val browserAllowlist: String = "",
+    val browserDenylist: String = "",
+    val installedPlugins: Set<String> = setOf("workspace_files", "web_search", "url_reader", "artifacts"),
+    val customSkillsMarkdown: String = "",
+    val automations: List<AutomationItem> = defaultAutomations(),
+    val envVars: List<EnvVarItem> = emptyList(),
     val displayName: String = "Workspace",
     val systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
-    val slotBindings: Map<ModelSlot, String> = emptyMap() // "providerId|modelId"
+    val slotBindings: Map<ModelSlot, String> = emptyMap()
 ) {
     companion object {
         const val DEFAULT_SYSTEM_PROMPT =
-            "You are Antigravity, a precise, helpful AI coding and research assistant. " +
-                "Reply clearly in the user's language (English, Hindi, or Hinglish), use clean Markdown " +
-                "for code blocks and steps, and never fabricate facts or API results."
+            "You are Antigravity, an autonomous BYOK coding & research agent. " +
+                "Reply cleanly in the user's language (English, Hindi, or Hinglish), use crisp Markdown, " +
+                "never fabricate facts or file contents, and use workspace tools when creating/editing files."
+
+        fun defaultAutomations(): List<AutomationItem> = listOf(
+            AutomationItem(
+                id = "auto_daily_brief",
+                title = "Daily Tech & Repo Brief",
+                prompt = "Search the web for today's top Android & AI developer updates and summarize in 5 crisp bullets.",
+                scheduleLabel = "Daily · 09:00"
+            ),
+            AutomationItem(
+                id = "auto_workspace_audit",
+                title = "Workspace Audit",
+                prompt = "List all files in the current workspace, inspect them, and give a concise quality & next-steps summary.",
+                scheduleLabel = "Manual"
+            )
+        )
     }
 }
 
@@ -44,6 +92,9 @@ class AppSettings(context: Context) {
                 if (value.isNotBlank()) put(slot, value)
             }
         }
+        val pluginsRaw = prefs.getString("installed_plugins", "workspace_files,web_search,url_reader,artifacts").orEmpty()
+        val plugins = pluginsRaw.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+
         return SettingsSnapshot(
             themeId = prefs.getString("theme_id", "OBSIDIAN_DARK") ?: "OBSIDIAN_DARK",
             contrast = prefs.getString("contrast", "DEFAULT") ?: "DEFAULT",
@@ -53,9 +104,25 @@ class AppSettings(context: Context) {
             sendBehavior = prefs.getString("send_behavior", "IMMEDIATE") ?: "IMMEDIATE",
             language = prefs.getString("language", "AUTO") ?: "AUTO",
             permissionPreset = prefs.getString("permission_preset", "REVIEW") ?: "REVIEW",
+            agentMode = prefs.getString("agent_mode", "AGENT") ?: "AGENT",
             hidePermissionsSelector = prefs.getBoolean("hide_permissions_selector", false),
             hideVoiceButton = prefs.getBoolean("hide_voice_button", false),
             showContextIndicator = prefs.getBoolean("show_context_indicator", true),
+            autoStopIdleMin = prefs.getInt("auto_stop_idle_min", 15),
+            holdWakeLock = prefs.getBoolean("hold_wake_lock", false),
+            notifyAgentDone = prefs.getBoolean("notify_agent_done", true),
+            notifySounds = prefs.getBoolean("notify_sounds", false),
+            notifyVolume = prefs.getInt("notify_volume", 80).coerceIn(0, 100),
+            voiceLanguage = prefs.getString("voice_language", "en-IN") ?: "en-IN",
+            speakReplies = prefs.getBoolean("speak_replies", true),
+            voiceRate = prefs.getFloat("voice_rate", 1.05f).coerceIn(0.8f, 1.6f),
+            jsPolicy = prefs.getString("js_policy", "REQUEST_REVIEW") ?: "REQUEST_REVIEW",
+            browserAllowlist = prefs.getString("browser_allowlist", "") ?: "",
+            browserDenylist = prefs.getString("browser_denylist", "") ?: "",
+            installedPlugins = plugins,
+            customSkillsMarkdown = prefs.getString("custom_skills_md", "") ?: "",
+            automations = parseAutomations(prefs.getString("automations_json", null)),
+            envVars = parseEnvVars(prefs.getString("env_vars_json", null)),
             displayName = prefs.getString("display_name", "Workspace") ?: "Workspace",
             systemPrompt = prefs.getString("system_prompt", SettingsSnapshot.DEFAULT_SYSTEM_PROMPT)
                 ?: SettingsSnapshot.DEFAULT_SYSTEM_PROMPT,
@@ -71,12 +138,60 @@ class AppSettings(context: Context) {
     fun updateSendBehavior(behavior: String) = edit { putString("send_behavior", behavior) }
     fun updateLanguage(language: String) = edit { putString("language", language) }
     fun updatePermissionPreset(preset: String) = edit { putString("permission_preset", preset) }
+    fun updateAgentMode(mode: String) = edit { putString("agent_mode", mode) }
     fun updateHidePermissionsSelector(hide: Boolean) = edit { putBoolean("hide_permissions_selector", hide) }
     fun updateHideVoiceButton(hide: Boolean) = edit { putBoolean("hide_voice_button", hide) }
     fun updateShowContextIndicator(show: Boolean) = edit { putBoolean("show_context_indicator", show) }
+    fun updateAutoStopIdleMin(min: Int) = edit { putInt("auto_stop_idle_min", min.coerceIn(0, 120)) }
+    fun updateHoldWakeLock(hold: Boolean) = edit { putBoolean("hold_wake_lock", hold) }
+    fun updateNotifyAgentDone(enabled: Boolean) = edit { putBoolean("notify_agent_done", enabled) }
+    fun updateNotifySounds(enabled: Boolean) = edit { putBoolean("notify_sounds", enabled) }
+    fun updateNotifyVolume(volume: Int) = edit { putInt("notify_volume", volume.coerceIn(0, 100)) }
+    fun updateVoiceLanguage(tag: String) = edit { putString("voice_language", tag) }
+    fun updateSpeakReplies(enabled: Boolean) = edit { putBoolean("speak_replies", enabled) }
+    fun updateVoiceRate(rate: Float) = edit { putFloat("voice_rate", rate.coerceIn(0.8f, 1.6f)) }
+    fun updateJsPolicy(policy: String) = edit { putString("js_policy", policy) }
+    fun updateBrowserAllowlist(csv: String) = edit { putString("browser_allowlist", csv.trim()) }
+    fun updateBrowserDenylist(csv: String) = edit { putString("browser_denylist", csv.trim()) }
+    fun updateCustomSkillsMarkdown(md: String) = edit { putString("custom_skills_md", md) }
     fun updateDisplayName(name: String) = edit { putString("display_name", name.trim().ifBlank { "Workspace" }) }
     fun updateSystemPrompt(prompt: String) = edit {
         putString("system_prompt", prompt.trim().ifBlank { SettingsSnapshot.DEFAULT_SYSTEM_PROMPT })
+    }
+
+    fun togglePlugin(pluginId: String) {
+        val set = _state.value.installedPlugins.toMutableSet()
+        if (!set.add(pluginId)) set.remove(pluginId)
+        edit { putString("installed_plugins", set.joinToString(",")) }
+    }
+
+    fun saveAutomation(item: AutomationItem) {
+        val list = _state.value.automations.toMutableList()
+        val idx = list.indexOfFirst { it.id == item.id }
+        if (idx >= 0) list[idx] = item else list.add(0, item)
+        edit { putString("automations_json", encodeAutomations(list)) }
+    }
+
+    fun markAutomationRun(id: String) {
+        val list = _state.value.automations.map {
+            if (it.id == id) it.copy(lastRunMs = System.currentTimeMillis()) else it
+        }
+        edit { putString("automations_json", encodeAutomations(list)) }
+    }
+
+    fun deleteAutomation(id: String) {
+        val list = _state.value.automations.filterNot { it.id == id }
+        edit { putString("automations_json", encodeAutomations(list)) }
+    }
+
+    fun saveEnvVar(item: EnvVarItem) {
+        val list = _state.value.envVars.filterNot { it.key == item.key && it.isNetworkSecret == item.isNetworkSecret } + item
+        edit { putString("env_vars_json", encodeEnvVars(list)) }
+    }
+
+    fun deleteEnvVar(key: String, isNetworkSecret: Boolean) {
+        val list = _state.value.envVars.filterNot { it.key == key && it.isNetworkSecret == isNetworkSecret }
+        edit { putString("env_vars_json", encodeEnvVars(list)) }
     }
 
     fun bindSlot(slot: ModelSlot, providerId: String, modelId: String) = edit {
@@ -94,7 +209,7 @@ class AppSettings(context: Context) {
         return raw.substring(0, idx) to raw.substring(idx + 1)
     }
 
-    /** Safe JSON export of preferences ONLY — never contains API keys or tokens. */
+    /** Safe JSON export of preferences ONLY — never contains API keys, tokens, or network secrets. */
     fun exportSafeJson(): String {
         val s = _state.value
         val slotsObj = JSONObject()
@@ -110,9 +225,18 @@ class AppSettings(context: Context) {
             put("sendBehavior", s.sendBehavior)
             put("language", s.language)
             put("permissionPreset", s.permissionPreset)
+            put("agentMode", s.agentMode)
             put("hidePermissionsSelector", s.hidePermissionsSelector)
             put("hideVoiceButton", s.hideVoiceButton)
             put("showContextIndicator", s.showContextIndicator)
+            put("voiceLanguage", s.voiceLanguage)
+            put("speakReplies", s.speakReplies)
+            put("voiceRate", s.voiceRate.toDouble())
+            put("jsPolicy", s.jsPolicy)
+            put("browserAllowlist", s.browserAllowlist)
+            put("browserDenylist", s.browserDenylist)
+            put("installedPlugins", s.installedPlugins.joinToString(","))
+            put("customSkillsMarkdown", s.customSkillsMarkdown)
             put("displayName", s.displayName)
             put("systemPrompt", s.systemPrompt)
             put("slots", slotsObj)
@@ -131,9 +255,18 @@ class AppSettings(context: Context) {
                 if (obj.has("sendBehavior")) putString("send_behavior", obj.optString("sendBehavior", "IMMEDIATE"))
                 if (obj.has("language")) putString("language", obj.optString("language", "AUTO"))
                 if (obj.has("permissionPreset")) putString("permission_preset", obj.optString("permissionPreset", "REVIEW"))
+                if (obj.has("agentMode")) putString("agent_mode", obj.optString("agentMode", "AGENT"))
                 if (obj.has("hidePermissionsSelector")) putBoolean("hide_permissions_selector", obj.optBoolean("hidePermissionsSelector", false))
                 if (obj.has("hideVoiceButton")) putBoolean("hide_voice_button", obj.optBoolean("hideVoiceButton", false))
                 if (obj.has("showContextIndicator")) putBoolean("show_context_indicator", obj.optBoolean("showContextIndicator", true))
+                if (obj.has("voiceLanguage")) putString("voice_language", obj.optString("voiceLanguage", "en-IN"))
+                if (obj.has("speakReplies")) putBoolean("speak_replies", obj.optBoolean("speakReplies", true))
+                if (obj.has("voiceRate")) putFloat("voice_rate", obj.optDouble("voiceRate", 1.05).toFloat())
+                if (obj.has("jsPolicy")) putString("js_policy", obj.optString("jsPolicy", "REQUEST_REVIEW"))
+                if (obj.has("browserAllowlist")) putString("browser_allowlist", obj.optString("browserAllowlist", ""))
+                if (obj.has("browserDenylist")) putString("browser_denylist", obj.optString("browserDenylist", ""))
+                if (obj.has("installedPlugins")) putString("installed_plugins", obj.optString("installedPlugins", ""))
+                if (obj.has("customSkillsMarkdown")) putString("custom_skills_md", obj.optString("customSkillsMarkdown", ""))
                 if (obj.has("displayName")) putString("display_name", obj.optString("displayName", "Workspace"))
                 if (obj.has("systemPrompt")) putString("system_prompt", obj.optString("systemPrompt", SettingsSnapshot.DEFAULT_SYSTEM_PROMPT))
                 obj.optJSONObject("slots")?.let { slotsObj ->
@@ -151,6 +284,64 @@ class AppSettings(context: Context) {
             false
         }
     }
+
+    private fun parseAutomations(raw: String?): List<AutomationItem> {
+        if (raw.isNullOrBlank()) return SettingsSnapshot.defaultAutomations()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(
+                        AutomationItem(
+                            id = o.optString("id", UUID.randomUUID().toString()),
+                            title = o.optString("title"),
+                            prompt = o.optString("prompt"),
+                            scheduleLabel = o.optString("scheduleLabel", "Manual"),
+                            enabled = o.optBoolean("enabled", true),
+                            lastRunMs = o.optLong("lastRunMs", 0L)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(SettingsSnapshot.defaultAutomations())
+    }
+
+    private fun encodeAutomations(list: List<AutomationItem>): String = JSONArray().apply {
+        list.forEach {
+            put(
+                JSONObject()
+                    .put("id", it.id)
+                    .put("title", it.title)
+                    .put("prompt", it.prompt)
+                    .put("scheduleLabel", it.scheduleLabel)
+                    .put("enabled", it.enabled)
+                    .put("lastRunMs", it.lastRunMs)
+            )
+        }
+    }.toString()
+
+    private fun parseEnvVars(raw: String?): List<EnvVarItem> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val k = o.optString("key")
+                    if (k.isNotBlank()) {
+                        add(EnvVarItem(k, o.optString("value"), o.optBoolean("isNetworkSecret", false)))
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeEnvVars(list: List<EnvVarItem>): String = JSONArray().apply {
+        list.forEach {
+            put(JSONObject().put("key", it.key).put("value", it.value).put("isNetworkSecret", it.isNetworkSecret))
+        }
+    }.toString()
 
     private fun edit(block: android.content.SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(block).apply()

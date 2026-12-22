@@ -62,7 +62,9 @@ fun AntigravityLogo(
 enum class IconKind {
     SEARCH, SETTINGS, PLUS, BACK, SEND, STOP, SHIELD,
     FOLDER, CHAT, COPY, RETRY, CHEVRON_DOWN, CHEVRON_RIGHT,
-    CLOSE, CHECK, TRASH, UP, DOWN, SPARK, KEY, CLOCK, MORE
+    CLOSE, CHECK, TRASH, UP, DOWN, SPARK, KEY, CLOCK, MORE,
+    MIC, MIC_OFF, WAVE, SPEAKER, SPEAKER_OFF, GRID, DOC,
+    SIDE_PANEL, THUMB_UP, THUMB_DOWN, BRANCH, FILE_DIFF
 }
 
 @Composable
@@ -270,6 +272,122 @@ fun VectorIcon(
                 drawCircle(tint, radius = w * 0.08f, center = Offset(w * 0.5f, h * 0.24f))
                 drawCircle(tint, radius = w * 0.08f, center = Offset(w * 0.5f, h * 0.50f))
                 drawCircle(tint, radius = w * 0.08f, center = Offset(w * 0.5f, h * 0.76f))
+            }
+            IconKind.MIC -> {
+                drawRoundRect(
+                    tint, Offset(w * 0.36f, h * 0.14f), Size(w * 0.28f, h * 0.44f),
+                    CornerRadius(w * 0.14f), style = stroke
+                )
+                drawArc(
+                    tint, 0f, 180f, false,
+                    Offset(w * 0.22f, h * 0.30f), Size(w * 0.56f, h * 0.42f), style = stroke
+                )
+                drawLine(tint, Offset(w * 0.5f, h * 0.72f), Offset(w * 0.5f, h * 0.88f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.34f, h * 0.88f), Offset(w * 0.66f, h * 0.88f), sw, StrokeCap.Round)
+            }
+            IconKind.MIC_OFF -> {
+                drawRoundRect(
+                    tint, Offset(w * 0.36f, h * 0.14f), Size(w * 0.28f, h * 0.44f),
+                    CornerRadius(w * 0.14f), style = stroke
+                )
+                drawLine(tint, Offset(w * 0.5f, h * 0.72f), Offset(w * 0.5f, h * 0.88f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.18f, h * 0.18f), Offset(w * 0.82f, h * 0.82f), sw, StrokeCap.Round)
+            }
+            IconKind.WAVE -> {
+                drawLine(tint, Offset(w * 0.20f, h * 0.42f), Offset(w * 0.20f, h * 0.58f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.35f, h * 0.26f), Offset(w * 0.35f, h * 0.74f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.50f, h * 0.84f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.65f, h * 0.30f), Offset(w * 0.65f, h * 0.70f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.80f, h * 0.42f), Offset(w * 0.80f, h * 0.58f), sw, StrokeCap.Round)
+            }
+            IconKind.SPEAKER -> {
+                val p = Path().apply {
+                    moveTo(w * 0.16f, h * 0.38f)
+                    lineTo(w * 0.34f, h * 0.38f)
+                    lineTo(w * 0.56f, h * 0.20f)
+                    lineTo(w * 0.56f, h * 0.80f)
+                    lineTo(w * 0.34f, h * 0.62f)
+                    lineTo(w * 0.16f, h * 0.62f)
+                    close()
+                }
+                drawPath(p, tint, style = stroke)
+                drawArc(tint, -45f, 90f, false, Offset(w * 0.58f, h * 0.34f), Size(w * 0.18f, h * 0.32f), style = stroke)
+                drawArc(tint, -50f, 100f, false, Offset(w * 0.62f, h * 0.22f), Size(w * 0.26f, h * 0.56f), style = stroke)
+            }
+            IconKind.SPEAKER_OFF -> {
+                val p = Path().apply {
+                    moveTo(w * 0.16f, h * 0.38f)
+                    lineTo(w * 0.34f, h * 0.38f)
+                    lineTo(w * 0.56f, h * 0.20f)
+                    lineTo(w * 0.56f, h * 0.80f)
+                    lineTo(w * 0.34f, h * 0.62f)
+                    lineTo(w * 0.16f, h * 0.62f)
+                    close()
+                }
+                drawPath(p, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.66f, h * 0.36f), Offset(w * 0.88f, h * 0.64f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.88f, h * 0.36f), Offset(w * 0.66f, h * 0.64f), sw, StrokeCap.Round)
+            }
+            IconKind.GRID -> {
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.16f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.06f), style = stroke)
+                drawRoundRect(tint, Offset(w * 0.56f, h * 0.16f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.06f), style = stroke)
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.56f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.06f), style = stroke)
+                drawRoundRect(tint, Offset(w * 0.56f, h * 0.56f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.06f), style = stroke)
+            }
+            IconKind.DOC -> {
+                drawRoundRect(tint, Offset(w * 0.22f, h * 0.14f), Size(w * 0.56f, h * 0.72f), CornerRadius(w * 0.08f), style = stroke)
+                drawLine(tint, Offset(w * 0.34f, h * 0.36f), Offset(w * 0.66f, h * 0.36f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.34f, h * 0.52f), Offset(w * 0.66f, h * 0.52f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.34f, h * 0.68f), Offset(w * 0.54f, h * 0.68f), sw, StrokeCap.Round)
+            }
+            IconKind.SIDE_PANEL -> {
+                drawRoundRect(tint, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(w * 0.08f), style = stroke)
+                drawLine(tint, Offset(w * 0.60f, h * 0.18f), Offset(w * 0.60f, h * 0.82f), sw, StrokeCap.Round)
+            }
+            IconKind.THUMB_UP -> {
+                val p = Path().apply {
+                    moveTo(w * 0.34f, h * 0.44f)
+                    lineTo(w * 0.50f, h * 0.16f)
+                    lineTo(w * 0.58f, h * 0.20f)
+                    lineTo(w * 0.54f, h * 0.40f)
+                    lineTo(w * 0.80f, h * 0.40f)
+                    lineTo(w * 0.74f, h * 0.80f)
+                    lineTo(w * 0.34f, h * 0.80f)
+                    close()
+                }
+                drawPath(p, tint, style = stroke)
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.42f), Size(w * 0.16f, h * 0.38f), CornerRadius(w * 0.04f), style = stroke)
+            }
+            IconKind.THUMB_DOWN -> {
+                val p = Path().apply {
+                    moveTo(w * 0.34f, h * 0.56f)
+                    lineTo(w * 0.50f, h * 0.84f)
+                    lineTo(w * 0.58f, h * 0.80f)
+                    lineTo(w * 0.54f, h * 0.60f)
+                    lineTo(w * 0.80f, h * 0.60f)
+                    lineTo(w * 0.74f, h * 0.20f)
+                    lineTo(w * 0.34f, h * 0.20f)
+                    close()
+                }
+                drawPath(p, tint, style = stroke)
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.20f), Size(w * 0.16f, h * 0.38f), CornerRadius(w * 0.04f), style = stroke)
+            }
+            IconKind.BRANCH -> {
+                drawCircle(tint, w * 0.09f, Offset(w * 0.30f, h * 0.24f), style = stroke)
+                drawCircle(tint, w * 0.09f, Offset(w * 0.30f, h * 0.76f), style = stroke)
+                drawCircle(tint, w * 0.09f, Offset(w * 0.72f, h * 0.34f), style = stroke)
+                drawLine(tint, Offset(w * 0.30f, h * 0.33f), Offset(w * 0.30f, h * 0.67f), sw, StrokeCap.Round)
+                val p = Path().apply {
+                    moveTo(w * 0.30f, h * 0.60f)
+                    cubicTo(w * 0.45f, h * 0.56f, w * 0.72f, h * 0.52f, w * 0.72f, h * 0.43f)
+                }
+                drawPath(p, tint, style = stroke)
+            }
+            IconKind.FILE_DIFF -> {
+                drawRoundRect(tint, Offset(w * 0.20f, h * 0.14f), Size(w * 0.60f, h * 0.72f), CornerRadius(w * 0.08f), style = stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.30f), Offset(w * 0.50f, h * 0.54f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.42f), Offset(w * 0.62f, h * 0.42f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.66f), Offset(w * 0.62f, h * 0.66f), sw, StrokeCap.Round)
             }
         }
     }
