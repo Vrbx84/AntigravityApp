@@ -5,14 +5,14 @@
 **Personal, non-commercial Android BYOK edition of Antigravity (`com.alam.antigravity`).**  
 Run the full standalone Antigravity Android experience side-by-side with official `com.agy`, with **34+ custom API providers** wired directly into the native model picker via an embedded local **BYOM Studio** gateway.
 
-[![Release](https://img.shields.io/github/v/release/Vrbx84/AntigravityApp?label=Release&color=2F71E3&style=flat-square)](https://github.com/Vrbx84/AntigravityApp/releases/tag/v2.42.1-byok-r5)
+[![Release](https://img.shields.io/github/v/release/Vrbx84/AntigravityApp?label=Release&color=2F71E3&style=flat-square)](https://github.com/Vrbx84/AntigravityApp/releases/tag/v2.42.1-byok-r6)
 [![Package](https://img.shields.io/badge/Package-com.alam.antigravity-0F1013?style=flat-square)](https://github.com/Vrbx84/AntigravityApp/releases/latest)
 [![Port](https://img.shields.io/badge/Core%20Port-45158-34D399?style=flat-square)](#specs--download)
 [![Gateway](https://img.shields.io/badge/BYOM%20Gateway-127.0.0.1%3A24181-F59E0B?style=flat-square)](#architecture)
 [![License](https://img.shields.io/badge/License-BY--NC%20%2F%20Apache%202.0%20%2B%20MIT-red?style=flat-square)](#credits--license)
 
-**[Download APK (`v2.42.1-byok-r5` · 156 MB)](https://github.com/Vrbx84/AntigravityApp/releases/download/v2.42.1-byok-r5/Antigravity-BYOK-v2.42.1-r5.apk)** &bull;
-**[Release Notes](https://github.com/Vrbx84/AntigravityApp/releases/tag/v2.42.1-byok-r5)** &bull;
+**[Download APK (`v2.42.1-byok-r6` · 156 MB)](https://github.com/Vrbx84/AntigravityApp/releases/download/v2.42.1-byok-r6/Antigravity-BYOK-v2.42.1-r6.apk)** &bull;
+**[Release Notes](https://github.com/Vrbx84/AntigravityApp/releases/tag/v2.42.1-byok-r6)** &bull;
 **[Legacy Compose (`v1.0.3`)](https://github.com/Vrbx84/AntigravityApp/tree/legacy-compose-byok)**
 
 </div>
@@ -30,16 +30,16 @@ Run the full standalone Antigravity Android experience side-by-side with officia
 | **Core HTTPS Port** | `45157` | `45158` |
 | **BYOM Local Gateway** | — | `127.0.0.1:24181` (`agy-byom v1.5.13`) |
 | **Android / Arch** | Android 7.0+ (ARM64) | Android 7.0+ (ARM64, `targetSdk 28`) |
-| **Latest Release** | [Upstream Releases](https://github.com/Yhoanes/antigravity-android/releases/latest) | [`v2.42.1-byok-r5`](https://github.com/Vrbx84/AntigravityApp/releases/tag/v2.42.1-byok-r5) *(updater disabled)* |
-| **APK Size** | — | `156 MB` (`163,556,757` bytes) |
-| **SHA-256** | — | `5c01d71dce035731713710e60b20520c6542e4d6ec5403657ae106d29cf8da92` |
+| **Latest Release** | [Upstream Releases](https://github.com/Yhoanes/antigravity-android/releases/latest) | [`v2.42.1-byok-r6`](https://github.com/Vrbx84/AntigravityApp/releases/tag/v2.42.1-byok-r6) *(Go DNS fixed, updater disabled)* |
+| **APK Size** | — | `156 MB` (`163,560,853` bytes) |
+| **SHA-256** | — | `0e40aaa5264ed17ac26138d83e2905054fc824d5a0545705080cf95e0261ca38` |
 | **In-App Auto-Updater** | Enabled | **Disabled** (`REQUEST_INSTALL_PACKAGES` & `UpdateApkProvider` removed) |
 
 ---
 
 ## Quick Start
 
-1. **Install:** Download [`Antigravity-BYOK-v2.42.1-r5.apk`](https://github.com/Vrbx84/AntigravityApp/releases/download/v2.42.1-byok-r5/Antigravity-BYOK-v2.42.1-r5.apk). It installs alongside `com.agy` without touching official app data (and updates cleanly over `com.alam.antigravity` builds signed with the same key). On first launch, wait for the splash screen to finish extracting the bundled ARM64 runtime.
+1. **Install:** Download [`Antigravity-BYOK-v2.42.1-r6.apk`](https://github.com/Vrbx84/AntigravityApp/releases/download/v2.42.1-byok-r6/Antigravity-BYOK-v2.42.1-r6.apk). It installs alongside `com.agy` without touching official app data (and updates cleanly over `r5` / `v1.0.3` / future `com.alam.antigravity` builds signed with the same key). On first launch, wait for the splash screen to finish extracting the bundled ARM64 runtime.
 2. **Open BYOM Studio:** Tap or vertically drag the floating **`BYOK`** pill on the right edge to open the embedded dashboard (`http://127.0.0.1:24181/studio`).
 3. **Add Your Provider:** Pick any preset, paste your API key (or local Ollama/LM Studio/vLLM URL), and select the models you want to expose.
 4. **Sync & Reload:** Tap **`↻ Sync & Reload`** in the top-right bar. It runs `agy-byom sync-antigravity --unlock-orchestrator`, updates `$filesDir/.gemini/antigravity-app/settings.json`, and relaunches the core service. Your BYOK models and unlocked Orchestrator/`/swarm` slots show up directly inside the native model picker, while Google models keep passing through upstream.
@@ -90,7 +90,7 @@ flowchart LR
 
 | Path | Purpose |
 | :--- | :--- |
-| `app/src/main/java/com/agy/core/ByomGatewaySupervisor.java` | Supervises `agy-byom serve --port 24181`, seeds `config.json` (`0600`), configures runtime env (`GODEBUG=netdns=go`, `SSL_CERT_FILE`, strips `LD_LIBRARY_PATH`/`LD_PRELOAD`), logs to `logs/byom.log`, runs `syncSettings()`, stops cleanly. |
+| `app/src/main/java/com/agy/core/ByomGatewaySupervisor.java` | Supervises `agy-byom serve --port 24181`, updates `$filesDir/etc/resolv.conf` via `NetworkConfigWriter` (fallback `8.8.8.8`/`1.1.1.1`), patches a cached copy (`agy-byom-dns`) `/etc/resolv.conf` → `etc//resolv.conf` for live Android Go DNS without mutating `runtime/bin/agy-byom`, seeds `config.json` (`0600`), logs to `logs/byom.log`, runs `syncSettings()`, stops cleanly. |
 | `app/src/main/java/com/agy/ui/ByomStudioOverlay.java` | Adds draggable right-edge **`BYOK`** pill (`#0F1013` / `#2F71E3`) and full-screen `#070708` WebView overlay for `/studio` with `← Back` and `↻ Sync & Reload`. |
 | `app/src/main/java/com/agy/core/CoreLauncher.java` | Calls `ByomGatewaySupervisor.ensureStarted(...)` before launching `language_server`. |
 | `app/src/main/java/com/agy/core/CoreEnvironment.java` | Routes `CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`, `AICODE_ENDPOINT_URL`, and `AGY_BYOM_URL` to `http://127.0.0.1:24181` when ready. |
@@ -135,7 +135,7 @@ bash build.sh --dev
 ## Troubleshooting
 
 - **Google Play Protect warning on sideload:** Even with `REQUEST_INSTALL_PACKAGES` and the in-app updater removed, upstream requires `targetSdkVersion 28` (Android 10+ W^X `execve`), `MANAGE_EXTERNAL_STORAGE`, and bundled `rish*.dex`/ARM64 binaries — so Play Protect may still warn during manual install. Verify SHA-256 against the release page before proceeding.
-- **Provider DNS error on Android:** Static Go binaries can hit resolver issues if `/etc/resolv.conf` is absent. Inspect `$filesDir/logs/byom.log` after the first failed call.
+- **Provider DNS error on Android:** Fixed in `r6` — `ByomGatewaySupervisor` writes live DNS servers to `$filesDir/etc/resolv.conf` and patches a cached copy `agy-byom-dns` (`/etc/resolv.conf` → `etc//resolv.conf`) so Go never falls back to `[::1]:53`. If issues persist, inspect `$filesDir/logs/byom.log`.
 - **Gateway offline in BYOM Studio:** Confirm `agy-byom` is present in `runtime/bin/`, port `24181` is free, and check `$filesDir/logs/byom.log`.
 - **Legacy Compose Edition:** The earlier standalone Kotlin/Jetpack Compose client (`com.alam.antigravity`, `v1.0.3`, `6.99 MB`) is archived on branch [`legacy-compose-byok`](https://github.com/Vrbx84/AntigravityApp/tree/legacy-compose-byok).
 
