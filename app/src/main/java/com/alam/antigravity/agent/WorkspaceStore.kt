@@ -55,6 +55,8 @@ class WorkspaceStore(context: Context) {
         return File(rootDir, safeId).apply { mkdirs() }
     }
 
+    fun getWorkspaceDir(workspaceId: String): File = workspaceDir(workspaceId)
+
     private fun resolveSafe(workspaceId: String, relativePath: String): File {
         val base = workspaceDir(workspaceId).canonicalFile
         val cleaned = relativePath.trim().trimStart('/').replace('\\', '/')

@@ -66,6 +66,7 @@ fun HomeScreen(
     onOpenModels: () -> Unit,
     onOpenAutomations: () -> Unit,
     onOpenPlugins: () -> Unit,
+    onOpenTerminal: () -> Unit,
     onOpenConversation: (ConversationRecord) -> Unit,
     onNewConversation: (projectId: String?) -> Unit,
     onDeleteConversation: (String) -> Unit,
@@ -192,7 +193,9 @@ fun HomeScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     QuickNavRow(IconKind.CLOCK, "Automations", "${settings.automations.size} saved", onOpenAutomations)
-                    QuickNavRow(IconKind.GRID, "Plugins", "${settings.installedPlugins.size} active", onOpenPlugins)
+                    val mcpActive = ui.mcpServers.count { it.enabled }
+                    QuickNavRow(IconKind.GRID, "Plugins & MCP", "${settings.installedPlugins.size} tools · $mcpActive MCP", onOpenPlugins)
+                    QuickNavRow(IconKind.TERMINAL, "Terminal", if (settings.shellEnabled) settings.shellBackend.replace("_", " ") else "Sandbox sh", onOpenTerminal)
                     QuickNavRow(IconKind.KEY, "Models & Usage", if (readyCount == 0) "Setup BYOK" else "$readyCount ready", onOpenModels, highlight = readyCount == 0)
                 }
             }

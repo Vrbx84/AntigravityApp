@@ -9,7 +9,15 @@ import com.alam.antigravity.agent.ApprovalDecision
 import com.alam.antigravity.agent.ArtifactRecord
 import com.alam.antigravity.agent.FileChangeRecord
 import com.alam.antigravity.agent.PendingApproval
+import com.alam.antigravity.agent.ShellBackend
+import com.alam.antigravity.agent.ShellResult
 import com.alam.antigravity.agent.ToolTrace
+import com.alam.antigravity.automation.AutomationRunRecord
+import com.alam.antigravity.automation.AutomationScheduler
+import com.alam.antigravity.automation.NotificationHelper
+import com.alam.antigravity.data.prefs.AppSettings
+import com.alam.antigravity.data.prefs.AutomationItem
+import com.alam.antigravity.data.prefs.EnvVarItem
 import com.alam.antigravity.data.prefs.SettingsSnapshot
 import com.alam.antigravity.llm.ConversationRecord
 import com.alam.antigravity.llm.MessageRecord
@@ -20,6 +28,8 @@ import com.alam.antigravity.llm.ProjectRecord
 import com.alam.antigravity.llm.ProviderConfig
 import com.alam.antigravity.llm.StreamUpdate
 import com.alam.antigravity.llm.UsageLogRecord
+import com.alam.antigravity.mcp.McpServerConfig
+import com.alam.antigravity.mcp.McpSyncResult
 import com.alam.antigravity.ui.components.VoiceTranscriptRecord
 import com.alam.antigravity.voice.AntigravityVoiceEngine
 import com.alam.antigravity.voice.VoiceState
@@ -34,7 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-enum class AppScreen { HOME, CHAT, MODELS, SETTINGS, PLUGINS, AUTOMATIONS }
+enum class AppScreen { HOME, CHAT, MODELS, SETTINGS, PLUGINS, AUTOMATIONS, TERMINAL }
 
 data class MainUiState(
     val screen: AppScreen = AppScreen.HOME,
@@ -51,6 +61,12 @@ data class MainUiState(
     val toolTraces: List<ToolTrace> = emptyList(),
     val pendingApproval: PendingApproval? = null,
     val voiceTranscripts: List<VoiceTranscriptRecord> = emptyList(),
+    val mcpServers: List<McpServerConfig> = emptyList(),
+    val automationRuns: List<AutomationRunRecord> = emptyList(),
+    val terminalHistory: List<ShellResult> = emptyList(),
+    val terminalRunning: Boolean = false,
+    val termuxInstalled: Boolean = false,
+    val rishAvailable: Boolean = false,
     val messageRatings: Map<String, Int> = emptyMap(), // +1 / -1
     val activeSlot: ModelSlot = ModelSlot.MAIN,
     val composerText: String = "",
@@ -71,6 +87,8 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
     val settings = app.settings
     val router = app.router
     val workspace = app.workspace
+    val shellBridge = app.shellBridge
+    val mcpManager = app.mcpManager
     val agent = app.agent
 
     val settingsState: StateFlow<SettingsSnapshot> = settings.state
@@ -113,17 +131,28 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
     fun currentWorkspaceId(): String =
         _ui.value.activeConversation?.projectId ?: "default"
 
+    fun currentWorkspacePath(): String =
+        workspace.getWorkspaceDir(currentWorkspaceId()).absolutePath
+
     fun refreshAll() {
         viewModelScope.launch(Dispatchers.IO) {
             val projects = db.getProjects()
             val conversations = db.getConversations()
             val providers = db.getProviders()
             val logs = db.getRecentUsageLogs(40)
+            val mcpServers = db.getMcpServers()
+            val autoRuns = db.getRecentAutomationRuns(30)
             val hw = vault.isHardwareBacked()
             val keyCount = vault.storedKeyCount()
+            val termuxOk = shellBridge.isTermuxInstalled()
+            val rishOk = shellBridge.findRishBinary(settings.state.value.customRishPath) != null
             val activeConvId = _ui.value.activeConversation?.id
             val refreshedConv = activeConvId?.let { id -> conversations.firstOrNull { it.id == id } }
             val msgs = refreshedConv?.let { db.getMessages(it.id) } ?: emptyList()
+            val fileChanges = refreshedConv?.let { db.getFileChanges(it.id) } ?: emptyList()
+            val artifacts = refreshedConv?.let { db.getArtifacts(it.id) } ?: emptyList()
+            val traces = if (refreshedConv != null && !_ui.value.isStreaming) db.getToolTraces(refreshedConv.id) else if (refreshedConv == null) emptyList() else _ui.value.toolTraces
+            val transcripts = refreshedConv?.let { db.getVoiceTranscripts(it.id) } ?: emptyList()
             val wsId = refreshedConv?.projectId ?: "default"
             val wsFiles = workspace.listFiles(wsId)
 
@@ -133,8 +162,16 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
                     conversations = conversations,
                     activeConversation = refreshedConv,
                     messages = msgs,
+                    fileChanges = fileChanges,
+                    artifacts = artifacts,
+                    toolTraces = traces,
+                    voiceTranscripts = transcripts,
                     providers = providers,
                     usageLogs = logs,
+                    mcpServers = mcpServers,
+                    automationRuns = autoRuns,
+                    termuxInstalled = termuxOk,
+                    rishAvailable = rishOk,
                     workspaceFiles = wsFiles,
                     hardwareBackedKeystore = hw,
                     storedKeyCount = keyCount
@@ -160,7 +197,7 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
                 navigate(AppScreen.HOME)
                 true
             }
-            AppScreen.MODELS, AppScreen.PLUGINS, AppScreen.AUTOMATIONS -> {
+            AppScreen.MODELS, AppScreen.PLUGINS, AppScreen.AUTOMATIONS, AppScreen.TERMINAL -> {
                 val dest = when (_ui.value.previousScreen) {
                     AppScreen.SETTINGS -> AppScreen.SETTINGS
                     AppScreen.CHAT -> if (_ui.value.activeConversation != null) AppScreen.CHAT else AppScreen.HOME
@@ -238,6 +275,9 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
                 turns = turns,
                 summaryBullets = bullets
             )
+            if (convId != "default") {
+                viewModelScope.launch(Dispatchers.IO) { db.upsertVoiceTranscript(rec) }
+            }
             _ui.update { it.copy(voiceTranscripts = listOf(rec) + it.voiceTranscripts) }
         }
     }
@@ -263,6 +303,7 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch(Dispatchers.IO) {
             val wsId = currentWorkspaceId()
             val change = workspace.importTextFile(wsId, fileName, content)
+            _ui.value.activeConversation?.id?.let { db.upsertFileChange(it, change) }
             val files = workspace.listFiles(wsId)
             _ui.update {
                 it.copy(
@@ -283,6 +324,7 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
             val wsId = currentWorkspaceId()
             runCatching { workspace.deleteFile(wsId, relPath) }
                 .onSuccess { change ->
+                    _ui.value.activeConversation?.id?.let { db.upsertFileChange(it, change) }
                     _ui.update {
                         it.copy(
                             workspaceFiles = workspace.listFiles(wsId),
@@ -336,6 +378,8 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
             "/chat" -> { settings.updateAgentMode("CHAT"); showBanner("Switched to CHAT mode") }
             "/files" -> onOpenPanel()
             "/diff" -> onOpenDiff()
+            "/terminal" -> navigate(AppScreen.TERMINAL)
+            "/mcp" -> navigate(AppScreen.PLUGINS)
             "/models" -> navigate(AppScreen.MODELS)
             "/voice" -> startLiveVoiceChat()
             "/new" -> startNewConversation(_ui.value.activeConversation?.projectId)
@@ -374,6 +418,7 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
                     fileChanges = emptyList(),
                     artifacts = emptyList(),
                     toolTraces = emptyList(),
+                    voiceTranscripts = emptyList(),
                     workspaceFiles = workspace.listFiles(wsId),
                     screen = AppScreen.CHAT,
                     previousScreen = AppScreen.HOME,
@@ -386,17 +431,32 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
     fun openConversation(conv: ConversationRecord) {
         viewModelScope.launch(Dispatchers.IO) {
             val msgs = db.getMessages(conv.id)
+            val changes = db.getFileChanges(conv.id)
+            val arts = db.getArtifacts(conv.id)
+            val traces = db.getToolTraces(conv.id)
+            val transcripts = db.getVoiceTranscripts(conv.id)
             val wsId = conv.projectId ?: "default"
             _ui.update {
                 it.copy(
                     activeConversation = conv,
                     messages = msgs,
-                    toolTraces = emptyList(),
+                    fileChanges = changes,
+                    artifacts = arts,
+                    toolTraces = traces,
+                    voiceTranscripts = transcripts,
                     workspaceFiles = workspace.listFiles(wsId),
                     screen = AppScreen.CHAT,
                     previousScreen = AppScreen.HOME
                 )
             }
+        }
+    }
+
+    fun openConversationById(convId: String) {
+        if (convId.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val conv = db.getConversation(convId) ?: return@launch
+            openConversation(conv)
         }
     }
 
@@ -411,7 +471,17 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch(Dispatchers.IO) {
             db.deleteConversation(convId)
             if (_ui.value.activeConversation?.id == convId) {
-                _ui.update { it.copy(activeConversation = null, messages = emptyList(), screen = AppScreen.HOME) }
+                _ui.update {
+                    it.copy(
+                        activeConversation = null,
+                        messages = emptyList(),
+                        fileChanges = emptyList(),
+                        artifacts = emptyList(),
+                        toolTraces = emptyList(),
+                        voiceTranscripts = emptyList(),
+                        screen = AppScreen.HOME
+                    )
+                }
             }
             refreshAll()
         }
@@ -484,14 +554,17 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
                         _ui.update { it.copy(streamingReasoning = reasoningBuf.toString()) }
                     },
                     onToolTraceAdded = { trace ->
+                        viewModelScope.launch(Dispatchers.IO) { db.upsertToolTrace(conv.id, trace) }
                         _ui.update { it.copy(toolTraces = it.toolTraces + trace) }
                     },
                     onToolTraceUpdated = { updated ->
+                        viewModelScope.launch(Dispatchers.IO) { db.upsertToolTrace(conv.id, updated) }
                         _ui.update { st ->
                             st.copy(toolTraces = st.toolTraces.map { if (it.id == updated.id) updated else it })
                         }
                     },
                     onFileChanged = { change ->
+                        viewModelScope.launch(Dispatchers.IO) { db.upsertFileChange(conv.id, change) }
                         _ui.update {
                             it.copy(
                                 fileChanges = it.fileChanges + change,
@@ -500,6 +573,7 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     },
                     onArtifactCreated = { art ->
+                        viewModelScope.launch(Dispatchers.IO) { db.upsertArtifact(conv.id, art) }
                         _ui.update { it.copy(artifacts = listOf(art) + it.artifacts) }
                     },
                     requestApproval = { approval ->
@@ -556,6 +630,14 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
             if (fromLiveVoice) {
                 voiceEngine.setThinking(false)
                 if (!assistantMsg.isError) voiceEngine.recordAssistantTurn(assistantMsg.content)
+            } else if (!assistantMsg.isError && settings.state.value.notifyAgentDone && assistantMsg.latencyMs > 8_000L) {
+                NotificationHelper.postCompletion(
+                    context = app,
+                    notificationId = conv.id.hashCode(),
+                    title = conv.title,
+                    body = assistantMsg.content.replace('\n', ' ').take(180),
+                    playSound = settings.state.value.notifySounds
+                )
             }
             refreshAll()
         }
@@ -589,6 +671,112 @@ class AntigravityViewModel(application: Application) : AndroidViewModel(applicat
             kotlinx.coroutines.delay(80L)
             sendFromComposer(prompt)
         }
+    }
+
+    fun saveAndScheduleAutomation(item: AutomationItem) {
+        settings.saveAutomation(item)
+        if (item.enabled && item.intervalMinutes >= 15) {
+            val ok = AutomationScheduler.schedule(app, item)
+            showBanner(if (ok) "Scheduled: ${item.title} (${item.scheduleLabel})" else "Could not schedule JobScheduler task.")
+        } else {
+            AutomationScheduler.cancel(app, item.id)
+        }
+    }
+
+    fun toggleAutomationEnabled(item: AutomationItem) {
+        val updated = item.copy(enabled = !item.enabled)
+        saveAndScheduleAutomation(updated)
+    }
+
+    fun deleteAndCancelAutomation(id: String) {
+        AutomationScheduler.cancel(app, id)
+        settings.deleteAutomation(id)
+    }
+
+    // --- MCP Servers (Phase 3) ---
+
+    fun saveMcpServer(server: McpServerConfig, rawToken: String?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mcpManager.saveServer(server, rawToken)
+            refreshAll()
+        }
+    }
+
+    fun deleteMcpServer(serverId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            mcpManager.deleteServer(serverId)
+            refreshAll()
+        }
+    }
+
+    fun toggleMcpServerEnabled(server: McpServerConfig) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.upsertMcpServer(server.copy(enabled = !server.enabled))
+            refreshAll()
+        }
+    }
+
+    suspend fun syncMcpServer(server: McpServerConfig): McpSyncResult {
+        val res = mcpManager.discoverTools(server)
+        refreshAll()
+        return res
+    }
+
+    fun hasMcpToken(serverId: String): Boolean = mcpManager.hasToken(serverId)
+    fun maskedMcpToken(serverId: String): String = mcpManager.maskedToken(serverId)
+
+    // --- Terminal / Shell Bridge (Phase 3) ---
+
+    fun selectShellBackend(backend: ShellBackend) {
+        settings.updateShellBackend(backend.name)
+        refreshAll()
+    }
+
+    fun runTerminalCommand(command: String) {
+        if (_ui.value.terminalRunning) return
+        val backend = ShellBackend.fromName(settings.state.value.shellBackend)
+        val wsId = currentWorkspaceId()
+        val safeEnv = settings.state.value.envVars
+            .filter { !it.isNetworkSecret && it.value != AppSettings.VAULT_MARKER }
+            .associate { it.key to it.value }
+        val customRish = settings.state.value.customRishPath
+
+        _ui.update { it.copy(terminalRunning = true) }
+        viewModelScope.launch {
+            val res = shellBridge.execute(backend, wsId, command, safeEnv, customRish)
+            _ui.update {
+                it.copy(
+                    terminalRunning = false,
+                    terminalHistory = (it.terminalHistory + res).takeLast(60)
+                )
+            }
+        }
+    }
+
+    fun clearTerminalHistory() = _ui.update { it.copy(terminalHistory = emptyList()) }
+
+    // --- Encrypted Network Secrets (Phase 3) ---
+
+    fun saveEnvEntry(key: String, value: String, isNetworkSecret: Boolean) {
+        val k = key.trim()
+        val v = value.trim()
+        if (k.isBlank() || v.isBlank()) return
+        if (isNetworkSecret) {
+            val ok = vault.saveSecret("netsec_$k", v)
+            if (ok) {
+                settings.saveEnvVar(EnvVarItem(k, AppSettings.VAULT_MARKER, isNetworkSecret = true))
+                showBanner("Network secret '$k' encrypted in Keystore.")
+            } else {
+                showBanner("Failed to encrypt secret in Keystore.")
+            }
+        } else {
+            settings.saveEnvVar(EnvVarItem(k, v, isNetworkSecret = false))
+        }
+    }
+
+    fun deleteEnvEntry(key: String, isNetworkSecret: Boolean) {
+        if (isNetworkSecret) vault.deleteSecret("netsec_$key")
+        settings.deleteEnvVar(key, isNetworkSecret)
     }
 
     fun setActiveSlot(slot: ModelSlot) = _ui.update { it.copy(activeSlot = slot) }

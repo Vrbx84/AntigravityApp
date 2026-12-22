@@ -13,7 +13,8 @@ data class AutomationItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
     val prompt: String,
-    val scheduleLabel: String = "Manual / On-demand",
+    val scheduleLabel: String = "Manual",
+    val intervalMinutes: Int = 0, // 0 = manual, >= 15 = JobScheduler periodic
     val enabled: Boolean = true,
     val lastRunMs: Long = 0L
 )
@@ -49,6 +50,9 @@ data class SettingsSnapshot(
     val browserAllowlist: String = "",
     val browserDenylist: String = "",
     val installedPlugins: Set<String> = setOf("workspace_files", "web_search", "url_reader", "artifacts"),
+    val shellEnabled: Boolean = false,
+    val shellBackend: String = "SANDBOX_SH", // SANDBOX_SH | TERMUX_INTENT | SHIZUKU_RISH
+    val customRishPath: String = "",
     val customSkillsMarkdown: String = "",
     val automations: List<AutomationItem> = defaultAutomations(),
     val envVars: List<EnvVarItem> = emptyList(),
@@ -67,7 +71,8 @@ data class SettingsSnapshot(
                 id = "auto_daily_brief",
                 title = "Daily Tech & Repo Brief",
                 prompt = "Search the web for today's top Android & AI developer updates and summarize in 5 crisp bullets.",
-                scheduleLabel = "Daily · 09:00"
+                scheduleLabel = "Daily (24h)",
+                intervalMinutes = 0
             ),
             AutomationItem(
                 id = "auto_workspace_audit",
@@ -120,6 +125,9 @@ class AppSettings(context: Context) {
             browserAllowlist = prefs.getString("browser_allowlist", "") ?: "",
             browserDenylist = prefs.getString("browser_denylist", "") ?: "",
             installedPlugins = plugins,
+            shellEnabled = prefs.getBoolean("shell_enabled", false),
+            shellBackend = prefs.getString("shell_backend", "SANDBOX_SH") ?: "SANDBOX_SH",
+            customRishPath = prefs.getString("custom_rish_path", "") ?: "",
             customSkillsMarkdown = prefs.getString("custom_skills_md", "") ?: "",
             automations = parseAutomations(prefs.getString("automations_json", null)),
             envVars = parseEnvVars(prefs.getString("env_vars_json", null)),
@@ -153,6 +161,9 @@ class AppSettings(context: Context) {
     fun updateJsPolicy(policy: String) = edit { putString("js_policy", policy) }
     fun updateBrowserAllowlist(csv: String) = edit { putString("browser_allowlist", csv.trim()) }
     fun updateBrowserDenylist(csv: String) = edit { putString("browser_denylist", csv.trim()) }
+    fun updateShellEnabled(enabled: Boolean) = edit { putBoolean("shell_enabled", enabled) }
+    fun updateShellBackend(backend: String) = edit { putString("shell_backend", backend) }
+    fun updateCustomRishPath(path: String) = edit { putString("custom_rish_path", path.trim()) }
     fun updateCustomSkillsMarkdown(md: String) = edit { putString("custom_skills_md", md) }
     fun updateDisplayName(name: String) = edit { putString("display_name", name.trim().ifBlank { "Workspace" }) }
     fun updateSystemPrompt(prompt: String) = edit {
@@ -186,6 +197,14 @@ class AppSettings(context: Context) {
 
     fun saveEnvVar(item: EnvVarItem) {
         val list = _state.value.envVars.filterNot { it.key == item.key && it.isNetworkSecret == item.isNetworkSecret } + item
+        edit { putString("env_vars_json", encodeEnvVars(list)) }
+    }
+
+    /** Replaces plaintext value with __VAULT__ marker after moving a Network Secret into KeystoreVault. */
+    fun markSecretVaulted(key: String) {
+        val list = _state.value.envVars.map {
+            if (it.key == key && it.isNetworkSecret) it.copy(value = VAULT_MARKER) else it
+        }
         edit { putString("env_vars_json", encodeEnvVars(list)) }
     }
 
@@ -236,6 +255,8 @@ class AppSettings(context: Context) {
             put("browserAllowlist", s.browserAllowlist)
             put("browserDenylist", s.browserDenylist)
             put("installedPlugins", s.installedPlugins.joinToString(","))
+            put("shellEnabled", s.shellEnabled)
+            put("shellBackend", s.shellBackend)
             put("customSkillsMarkdown", s.customSkillsMarkdown)
             put("displayName", s.displayName)
             put("systemPrompt", s.systemPrompt)
@@ -266,6 +287,8 @@ class AppSettings(context: Context) {
                 if (obj.has("browserAllowlist")) putString("browser_allowlist", obj.optString("browserAllowlist", ""))
                 if (obj.has("browserDenylist")) putString("browser_denylist", obj.optString("browserDenylist", ""))
                 if (obj.has("installedPlugins")) putString("installed_plugins", obj.optString("installedPlugins", ""))
+                if (obj.has("shellEnabled")) putBoolean("shell_enabled", obj.optBoolean("shellEnabled", false))
+                if (obj.has("shellBackend")) putString("shell_backend", obj.optString("shellBackend", "SANDBOX_SH"))
                 if (obj.has("customSkillsMarkdown")) putString("custom_skills_md", obj.optString("customSkillsMarkdown", ""))
                 if (obj.has("displayName")) putString("display_name", obj.optString("displayName", "Workspace"))
                 if (obj.has("systemPrompt")) putString("system_prompt", obj.optString("systemPrompt", SettingsSnapshot.DEFAULT_SYSTEM_PROMPT))
@@ -298,6 +321,7 @@ class AppSettings(context: Context) {
                             title = o.optString("title"),
                             prompt = o.optString("prompt"),
                             scheduleLabel = o.optString("scheduleLabel", "Manual"),
+                            intervalMinutes = o.optInt("intervalMinutes", 0),
                             enabled = o.optBoolean("enabled", true),
                             lastRunMs = o.optLong("lastRunMs", 0L)
                         )
@@ -315,6 +339,7 @@ class AppSettings(context: Context) {
                     .put("title", it.title)
                     .put("prompt", it.prompt)
                     .put("scheduleLabel", it.scheduleLabel)
+                    .put("intervalMinutes", it.intervalMinutes)
                     .put("enabled", it.enabled)
                     .put("lastRunMs", it.lastRunMs)
             )
@@ -350,5 +375,6 @@ class AppSettings(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "antigravity_settings"
+        const val VAULT_MARKER = "__VAULT__"
     }
 }

@@ -71,6 +71,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     onNewChat: () -> Unit,
     onOpenModels: () -> Unit,
+    onOpenTerminal: () -> Unit,
     onOpenSidePanel: () -> Unit,
     onOpenDiffReview: () -> Unit,
     onOpenTranscript: (VoiceTranscriptRecord) -> Unit,
@@ -171,6 +172,7 @@ fun ChatScreen(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }, containerColor = p.surface) {
                         DropdownMenuItem(text = { Text("New chat", color = p.textPrimary) }, onClick = { menuOpen = false; onNewChat() })
                         DropdownMenuItem(text = { Text("Models & Usage", color = p.textPrimary) }, onClick = { menuOpen = false; onOpenModels() })
+                        DropdownMenuItem(text = { Text("Terminal Console", color = p.textPrimary) }, onClick = { menuOpen = false; onOpenTerminal() })
                         DropdownMenuItem(text = { Text("Workspace Files & Artifacts", color = p.textPrimary) }, onClick = { menuOpen = false; onOpenSidePanel() })
                         if (ui.fileChanges.isNotEmpty()) {
                             DropdownMenuItem(text = { Text("Review Diffs", color = p.accent) }, onClick = { menuOpen = false; onOpenDiffReview() })

@@ -48,8 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alam.antigravity.BuildConfig
+import com.alam.antigravity.agent.ShellBackend
 import com.alam.antigravity.data.prefs.AppSettings
-import com.alam.antigravity.data.prefs.EnvVarItem
 import com.alam.antigravity.data.prefs.SettingsSnapshot
 import com.alam.antigravity.ui.MainUiState
 import com.alam.antigravity.ui.components.IconKind
@@ -78,10 +78,15 @@ fun SettingsScreen(
     settingsSnapshot: SettingsSnapshot,
     settings: AppSettings,
     hasFastStt: Boolean,
+    hasNotifyPermission: Boolean,
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenPlugins: () -> Unit,
     onOpenAutomations: () -> Unit,
+    onOpenTerminal: () -> Unit,
+    onRequestNotifyPermission: () -> Unit,
+    onSaveEnvEntry: (key: String, value: String, isNetworkSecret: Boolean) -> Unit,
+    onDeleteEnvEntry: (key: String, isNetworkSecret: Boolean) -> Unit,
     onShowBanner: (String) -> Unit
 ) {
     val p = LocalGlassPalette.current
@@ -138,8 +143,9 @@ fun SettingsScreen(
                     item { SettingsNavRow("Models & Usage", "${ui.providers.size} providers · ${ui.storedKeyCount} keys", highlight = true, onClick = onOpenModels) }
                     item { SettingsNavRow("Permissions", "${settingsSnapshot.agentMode} · ${settingsSnapshot.permissionPreset}") { page = SettingsPage.PERMISSIONS } }
                     item { SettingsNavRow("Browser", "JS: ${settingsSnapshot.jsPolicy}") { page = SettingsPage.BROWSER } }
-                    item { SettingsNavRow("Plugins", "${settingsSnapshot.installedPlugins.size} active tools & rules", onClick = onOpenPlugins) }
-                    item { SettingsNavRow("Automations", "${settingsSnapshot.automations.size} workflows", onClick = onOpenAutomations) }
+                    item { SettingsNavRow("Plugins", "${settingsSnapshot.installedPlugins.size} tools · ${ui.mcpServers.count { it.enabled }} MCP", onClick = onOpenPlugins) }
+                    item { SettingsNavRow("Automations", "${settingsSnapshot.automations.size} workflows · ${ui.automationRuns.size} runs", onClick = onOpenAutomations) }
+                    item { SettingsNavRow("Terminal", if (settingsSnapshot.shellEnabled) "${settingsSnapshot.shellBackend} enabled" else "Sandbox sh (Agent tool OFF)", onClick = onOpenTerminal) }
 
                     item { GroupLabel("System") }
                     item { SettingsNavRow("Environments", "${settingsSnapshot.envVars.size} variables & network secrets") { page = SettingsPage.ENVIRONMENTS } }
@@ -309,6 +315,18 @@ fun SettingsScreen(
                             Spacer(Modifier.height(8.dp))
                             Text("Sound Volume · ${settingsSnapshot.notifyVolume}%", color = p.textPrimary, fontSize = 13.sp)
                             Slider(value = settingsSnapshot.notifyVolume.toFloat(), onValueChange = { settings.updateNotifyVolume(it.toInt()) }, valueRange = 0f..100f, colors = SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent))
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = if (hasNotifyPermission) "Android notification permission granted." else "Android 13+ notification permission needed for background automation alerts.",
+                                color = if (hasNotifyPermission) p.success else p.warning,
+                                fontSize = 11.5.sp
+                            )
+                            if (!hasNotifyPermission) {
+                                Spacer(Modifier.height(6.dp))
+                                GlassPill(selected = true, onClick = onRequestNotifyPermission) {
+                                    Text("Grant Notification Permission", color = p.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
                         }
                     }
                 }
@@ -338,6 +356,9 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    item {
+                        ShellBridgeSettingsCard(ui, settingsSnapshot, settings, onShowBanner)
+                    }
                 }
 
                 SettingsPage.BROWSER -> {
@@ -348,7 +369,7 @@ fun SettingsScreen(
 
                 SettingsPage.ENVIRONMENTS -> {
                     item {
-                        EnvironmentsCard(settingsSnapshot, settings)
+                        EnvironmentsCard(settingsSnapshot, onSaveEnvEntry, onDeleteEnvEntry)
                     }
                 }
 
@@ -446,7 +467,69 @@ private fun BrowserPolicyCard(s: SettingsSnapshot, settings: AppSettings) {
 }
 
 @Composable
-private fun EnvironmentsCard(s: SettingsSnapshot, settings: AppSettings) {
+private fun ShellBridgeSettingsCard(
+    ui: MainUiState,
+    s: SettingsSnapshot,
+    settings: AppSettings,
+    onShowBanner: (String) -> Unit
+) {
+    val p = LocalGlassPalette.current
+    var rishDraft by remember(s.customRishPath) { mutableStateOf(s.customRishPath) }
+
+    GlassCard(cornerRadius = 16.dp) {
+        Text("Shell Execution Bridge (Zero-Root)", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(
+            "Lets the agent propose run_shell commands (requires Shell Bridge plugin ON; always prompts in REVIEW & AUTO modes).",
+            color = p.textSecondary,
+            fontSize = 11.5.sp
+        )
+        Spacer(Modifier.height(6.dp))
+        ToggleRow("Allow Agent run_shell Tool", s.shellEnabled) { settings.updateShellEnabled(it) }
+        Spacer(Modifier.height(8.dp))
+        Text("Default Shell Backend", color = p.textPrimary, fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ShellBackend.entries.forEach { b ->
+                GlassPill(selected = s.shellBackend == b.name, onClick = { settings.updateShellBackend(b.name) }) {
+                    Text(b.label, color = p.textPrimary, fontSize = 11.5.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "• Termux installed: ${if (ui.termuxInstalled) "Yes" else "No"}\n• Shizuku rish binary: ${if (ui.rishAvailable) "Found" else "Not found"}",
+            color = p.textSecondary,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = rishDraft,
+            onValueChange = { rishDraft = it },
+            label = { Text("Custom rish path (optional)") },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = p.accent, unfocusedBorderColor = p.glassBorderStrong, focusedTextColor = p.textPrimary, unfocusedTextColor = p.textPrimary),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(6.dp))
+        GlassPill(selected = true, onClick = {
+            settings.updateCustomRishPath(rishDraft)
+            onShowBanner("Shell Bridge settings saved.")
+        }) {
+            Text("Save rish Path", color = p.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun EnvironmentsCard(
+    s: SettingsSnapshot,
+    onSaveEnvEntry: (key: String, value: String, isNetworkSecret: Boolean) -> Unit,
+    onDeleteEnvEntry: (key: String, isNetworkSecret: Boolean) -> Unit
+) {
     val p = LocalGlassPalette.current
     var key by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
@@ -454,7 +537,7 @@ private fun EnvironmentsCard(s: SettingsSnapshot, settings: AppSettings) {
 
     GlassCard(cornerRadius = 16.dp) {
         Text("Network Secrets & Env Vars", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        Text("Network Secrets stay masked and are excluded from JSON exports.", color = p.textSecondary, fontSize = 11.5.sp)
+        Text("Network Secrets are AES-256-GCM encrypted in Android Keystore and NEVER exposed to shell runs or JSON backups.", color = p.textSecondary, fontSize = 11.5.sp)
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = key, onValueChange = { key = it }, label = { Text("Key (e.g., GITHUB_HOST)") }, singleLine = true,
@@ -468,10 +551,10 @@ private fun EnvironmentsCard(s: SettingsSnapshot, settings: AppSettings) {
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(6.dp))
-        ToggleRow("Store as Network Secret", isSecret) { isSecret = it }
+        ToggleRow("Encrypt in Keystore (Network Secret)", isSecret) { isSecret = it }
         GlassPill(selected = true, onClick = {
             if (key.isNotBlank() && value.isNotBlank()) {
-                settings.saveEnvVar(EnvVarItem(key.trim(), value.trim(), isSecret))
+                onSaveEnvEntry(key.trim(), value.trim(), isSecret)
                 key = ""; value = ""
             }
         }) { Text("+ Add Entry", color = p.accent, fontSize = 11.5.sp, fontWeight = FontWeight.Medium) }
@@ -479,10 +562,10 @@ private fun EnvironmentsCard(s: SettingsSnapshot, settings: AppSettings) {
         s.envVars.forEach { ev ->
             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("${ev.key} (${if (ev.isNetworkSecret) "SECRET" else "ENV"})", color = p.textPrimary, fontSize = 12.sp)
-                    Text(if (ev.isNetworkSecret) "••••••••" else ev.value, color = p.textSecondary, fontSize = 11.sp)
+                    Text("${ev.key} (${if (ev.isNetworkSecret) "KEYSTORE SECRET" else "ENV"})", color = p.textPrimary, fontSize = 12.sp)
+                    Text(if (ev.isNetworkSecret) "•••••••• (AES-256-GCM)" else ev.value, color = if (ev.isNetworkSecret) p.success else p.textSecondary, fontSize = 11.sp)
                 }
-                VectorIcon(IconKind.TRASH, p.danger.copy(0.8f), 14.dp, Modifier.clickable { settings.deleteEnvVar(ev.key, ev.isNetworkSecret) })
+                VectorIcon(IconKind.TRASH, p.danger.copy(0.8f), 14.dp, Modifier.clickable { onDeleteEnvEntry(ev.key, ev.isNetworkSecret) })
             }
         }
     }

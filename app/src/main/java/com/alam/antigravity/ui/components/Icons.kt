@@ -64,7 +64,8 @@ enum class IconKind {
     FOLDER, CHAT, COPY, RETRY, CHEVRON_DOWN, CHEVRON_RIGHT,
     CLOSE, CHECK, TRASH, UP, DOWN, SPARK, KEY, CLOCK, MORE,
     MIC, MIC_OFF, WAVE, SPEAKER, SPEAKER_OFF, GRID, DOC,
-    SIDE_PANEL, THUMB_UP, THUMB_DOWN, BRANCH, FILE_DIFF
+    SIDE_PANEL, THUMB_UP, THUMB_DOWN, BRANCH, FILE_DIFF,
+    TERMINAL, SERVER
 }
 
 @Composable
@@ -388,6 +389,24 @@ fun VectorIcon(
                 drawLine(tint, Offset(w * 0.50f, h * 0.30f), Offset(w * 0.50f, h * 0.54f), sw, StrokeCap.Round)
                 drawLine(tint, Offset(w * 0.38f, h * 0.42f), Offset(w * 0.62f, h * 0.42f), sw, StrokeCap.Round)
                 drawLine(tint, Offset(w * 0.38f, h * 0.66f), Offset(w * 0.62f, h * 0.66f), sw, StrokeCap.Round)
+            }
+            IconKind.TERMINAL -> {
+                drawRoundRect(tint, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(w * 0.10f), style = stroke)
+                val p = Path().apply {
+                    moveTo(w * 0.28f, h * 0.38f)
+                    lineTo(w * 0.44f, h * 0.50f)
+                    lineTo(w * 0.28f, h * 0.62f)
+                }
+                drawPath(p, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.62f), Offset(w * 0.72f, h * 0.62f), sw, StrokeCap.Round)
+            }
+            IconKind.SERVER -> {
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.18f), Size(w * 0.68f, h * 0.26f), CornerRadius(w * 0.07f), style = stroke)
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.56f), Size(w * 0.68f, h * 0.26f), CornerRadius(w * 0.07f), style = stroke)
+                drawCircle(tint, radius = w * 0.05f, center = Offset(w * 0.32f, h * 0.31f))
+                drawCircle(tint, radius = w * 0.05f, center = Offset(w * 0.32f, h * 0.69f))
+                drawLine(tint, Offset(w * 0.46f, h * 0.31f), Offset(w * 0.70f, h * 0.31f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.46f, h * 0.69f), Offset(w * 0.70f, h * 0.69f), sw, StrokeCap.Round)
             }
         }
     }

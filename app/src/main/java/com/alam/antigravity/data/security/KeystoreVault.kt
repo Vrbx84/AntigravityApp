@@ -112,6 +112,54 @@ class KeystoreVault(context: Context) {
         }
     }
 
+    // --- Generic Encrypted Secrets (MCP tokens, Network Secrets) ---
+
+    fun saveSecret(name: String, rawValue: String): Boolean {
+        val trimmed = rawValue.trim()
+        if (trimmed.isEmpty()) {
+            deleteSecret(name)
+            return true
+        }
+        return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            val iv = cipher.iv
+            val cipherBytes = cipher.doFinal(trimmed.toByteArray(StandardCharsets.UTF_8))
+            val payload = Base64.encodeToString(iv, Base64.NO_WRAP) + ":" +
+                Base64.encodeToString(cipherBytes, Base64.NO_WRAP)
+            prefs.edit().putString("$SECRET_PREFIX$name", payload).apply()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun getSecret(name: String): String? {
+        val payload = prefs.getString("$SECRET_PREFIX$name", null) ?: return null
+        val parts = payload.split(":")
+        if (parts.size != 2) return null
+        return try {
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val cipherBytes = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_LENGTH_BITS, iv))
+            String(cipher.doFinal(cipherBytes), StandardCharsets.UTF_8)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun hasSecret(name: String): Boolean = !prefs.getString("$SECRET_PREFIX$name", null).isNullOrEmpty()
+
+    fun deleteSecret(name: String) {
+        prefs.edit().remove("$SECRET_PREFIX$name").apply()
+    }
+
+    fun maskedSecret(name: String): String {
+        val value = getSecret(name) ?: return ""
+        return maskRaw(value)
+    }
+
     private fun entryName(providerId: String): String = "$PREFIX$providerId"
 
     companion object {
@@ -121,6 +169,7 @@ class KeystoreVault(context: Context) {
         private const val TAG_LENGTH_BITS = 128
         private const val PREFS_NAME = "antigravity_secure_vault"
         private const val PREFIX = "enc_key_"
+        private const val SECRET_PREFIX = "enc_sec_"
 
         fun maskRaw(rawKey: String): String {
             val clean = rawKey.trim()

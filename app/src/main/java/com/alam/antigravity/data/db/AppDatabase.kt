@@ -5,6 +5,10 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.alam.antigravity.agent.ArtifactRecord
+import com.alam.antigravity.agent.FileChangeRecord
+import com.alam.antigravity.agent.ToolTrace
+import com.alam.antigravity.automation.AutomationRunRecord
 import com.alam.antigravity.llm.ConversationRecord
 import com.alam.antigravity.llm.MessageRecord
 import com.alam.antigravity.llm.ModelInfo
@@ -12,6 +16,12 @@ import com.alam.antigravity.llm.ProjectRecord
 import com.alam.antigravity.llm.ProviderConfig
 import com.alam.antigravity.llm.UsageLogRecord
 import com.alam.antigravity.llm.WireProtocol
+import com.alam.antigravity.mcp.McpServerConfig
+import com.alam.antigravity.mcp.McpToolInfo
+import com.alam.antigravity.ui.components.VoiceTranscriptRecord
+import com.alam.antigravity.voice.VoiceTurn
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Zero-KSP SQLite storage for Projects, Conversations, Messages, Provider configs, and Usage logs.
@@ -112,10 +122,107 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
         db.execSQL("CREATE INDEX idx_messages_conv ON messages(conversation_id, created_at)")
         db.execSQL("CREATE INDEX idx_conversations_updated ON conversations(pinned DESC, updated_at DESC)")
         db.execSQL("CREATE INDEX idx_usage_created ON usage_logs(created_at DESC)")
+        createV2Tables(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Future migrations appended here safely without dropping user data.
+        if (oldVersion < 2) {
+            createV2Tables(db)
+        }
+    }
+
+    private fun createV2Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS file_changes (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                path TEXT NOT NULL,
+                action TEXT NOT NULL,
+                added_lines INTEGER NOT NULL DEFAULT 0,
+                removed_lines INTEGER NOT NULL DEFAULT 0,
+                diff_text TEXT NOT NULL,
+                timestamp_ms INTEGER NOT NULL,
+                FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS artifacts (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                content TEXT NOT NULL,
+                timestamp_ms INTEGER NOT NULL,
+                FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS tool_traces (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                tool_name TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                status TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                preview TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS voice_transcripts (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                duration_sec INTEGER NOT NULL DEFAULT 0,
+                turns_json TEXT NOT NULL,
+                summary_json TEXT NOT NULL,
+                timestamp_ms INTEGER NOT NULL,
+                FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS mcp_servers (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                endpoint_url TEXT NOT NULL,
+                auth_header_name TEXT NOT NULL DEFAULT 'Authorization',
+                auth_prefix TEXT NOT NULL DEFAULT 'Bearer ',
+                requires_auth INTEGER NOT NULL DEFAULT 0,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                discovered_tools_json TEXT NOT NULL DEFAULT '[]',
+                last_sync_ms INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT NOT NULL DEFAULT ''
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS automation_runs (
+                id TEXT PRIMARY KEY,
+                automation_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                status TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                conversation_id TEXT NOT NULL DEFAULT '',
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_changes_conv ON file_changes(conversation_id, timestamp_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_artifacts_conv ON artifacts(conversation_id, timestamp_ms DESC)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_traces_conv ON tool_traces(conversation_id, created_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_transcripts_conv ON voice_transcripts(conversation_id, timestamp_ms DESC)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_auto_runs_created ON automation_runs(created_at DESC)")
     }
 
     // --- Projects ---
@@ -374,6 +481,281 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
         }
     }
 
+    // --- File Changes / Diffs (Phase 3 DB v2) ---
+
+    fun upsertFileChange(conversationId: String, change: FileChangeRecord) {
+        val cv = ContentValues().apply {
+            put("id", change.id)
+            put("conversation_id", conversationId)
+            put("path", change.path)
+            put("action", change.action)
+            put("added_lines", change.addedLines)
+            put("removed_lines", change.removedLines)
+            put("diff_text", change.diffText.take(32_000))
+            put("timestamp_ms", change.timestampMs)
+        }
+        writableDatabase.insertWithOnConflict("file_changes", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getFileChanges(conversationId: String): List<FileChangeRecord> = readableDatabase.rawQuery(
+        """
+        SELECT id, path, action, added_lines, removed_lines, diff_text, timestamp_ms
+        FROM file_changes WHERE conversation_id = ? ORDER BY timestamp_ms ASC
+        """.trimIndent(),
+        arrayOf(conversationId)
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    FileChangeRecord(
+                        id = c.getString(0),
+                        path = c.getString(1),
+                        action = c.getString(2),
+                        addedLines = c.getInt(3),
+                        removedLines = c.getInt(4),
+                        diffText = c.getString(5),
+                        timestampMs = c.getLong(6)
+                    )
+                )
+            }
+        }
+    }
+
+    // --- Artifacts (Phase 3 DB v2) ---
+
+    fun upsertArtifact(conversationId: String, art: ArtifactRecord) {
+        val cv = ContentValues().apply {
+            put("id", art.id)
+            put("conversation_id", conversationId)
+            put("title", art.title)
+            put("kind", art.kind)
+            put("content", art.content.take(60_000))
+            put("timestamp_ms", art.timestampMs)
+        }
+        writableDatabase.insertWithOnConflict("artifacts", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getArtifacts(conversationId: String): List<ArtifactRecord> = readableDatabase.rawQuery(
+        """
+        SELECT id, title, kind, content, timestamp_ms
+        FROM artifacts WHERE conversation_id = ? ORDER BY timestamp_ms DESC
+        """.trimIndent(),
+        arrayOf(conversationId)
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    ArtifactRecord(
+                        id = c.getString(0),
+                        title = c.getString(1),
+                        kind = c.getString(2),
+                        content = c.getString(3),
+                        timestampMs = c.getLong(4)
+                    )
+                )
+            }
+        }
+    }
+
+    // --- Tool Traces (Phase 3 DB v2) ---
+
+    fun upsertToolTrace(conversationId: String, trace: ToolTrace) {
+        val cv = ContentValues().apply {
+            put("id", trace.id)
+            put("conversation_id", conversationId)
+            put("tool_name", trace.toolName)
+            put("summary", trace.summary)
+            put("status", trace.status)
+            put("duration_ms", trace.durationMs)
+            put("preview", trace.preview.take(400))
+            put("created_at", System.currentTimeMillis())
+        }
+        writableDatabase.insertWithOnConflict("tool_traces", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getToolTraces(conversationId: String, limit: Int = 30): List<ToolTrace> = readableDatabase.rawQuery(
+        """
+        SELECT id, tool_name, summary, status, duration_ms, preview
+        FROM tool_traces WHERE conversation_id = ? ORDER BY created_at DESC LIMIT ?
+        """.trimIndent(),
+        arrayOf(conversationId, limit.toString())
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    ToolTrace(
+                        id = c.getString(0),
+                        toolName = c.getString(1),
+                        summary = c.getString(2),
+                        status = c.getString(3),
+                        durationMs = c.getLong(4),
+                        preview = c.getString(5)
+                    )
+                )
+            }
+        }.reversed()
+    }
+
+    // --- Voice Transcripts (Phase 3 DB v2) ---
+
+    fun upsertVoiceTranscript(record: VoiceTranscriptRecord) {
+        val turnsJson = JSONArray().apply {
+            record.turns.forEach { t ->
+                put(JSONObject().put("speaker", t.speaker).put("text", t.text).put("timestampMs", t.timestampMs))
+            }
+        }.toString()
+        val summaryJson = JSONArray().apply {
+            record.summaryBullets.forEach { put(it) }
+        }.toString()
+        val cv = ContentValues().apply {
+            put("id", record.id)
+            put("conversation_id", record.conversationId)
+            put("duration_sec", record.durationSec)
+            put("turns_json", turnsJson)
+            put("summary_json", summaryJson)
+            put("timestamp_ms", record.timestampMs)
+        }
+        writableDatabase.insertWithOnConflict("voice_transcripts", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getVoiceTranscripts(conversationId: String): List<VoiceTranscriptRecord> = readableDatabase.rawQuery(
+        """
+        SELECT id, conversation_id, duration_sec, turns_json, summary_json, timestamp_ms
+        FROM voice_transcripts WHERE conversation_id = ? ORDER BY timestamp_ms DESC
+        """.trimIndent(),
+        arrayOf(conversationId)
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                val turns = runCatching {
+                    val arr = JSONArray(c.getString(3))
+                    buildList {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            add(
+                                VoiceTurn(
+                                    speaker = o.optString("speaker", "user"),
+                                    text = o.optString("text"),
+                                    timestampMs = o.optLong("timestampMs", 0L)
+                                )
+                            )
+                        }
+                    }
+                }.getOrDefault(emptyList())
+                val bullets = runCatching {
+                    val arr = JSONArray(c.getString(4))
+                    buildList {
+                        for (i in 0 until arr.length()) {
+                            val s = arr.optString(i)
+                            if (s.isNotBlank()) add(s)
+                        }
+                    }
+                }.getOrDefault(emptyList())
+                add(
+                    VoiceTranscriptRecord(
+                        id = c.getString(0),
+                        conversationId = c.getString(1),
+                        durationSec = c.getInt(2),
+                        turns = turns,
+                        summaryBullets = bullets,
+                        timestampMs = c.getLong(5)
+                    )
+                )
+            }
+        }
+    }
+
+    // --- MCP Servers (Phase 3 DB v2) ---
+
+    fun getMcpServers(): List<McpServerConfig> = readableDatabase.rawQuery(
+        """
+        SELECT id, name, endpoint_url, auth_header_name, auth_prefix, requires_auth,
+               enabled, discovered_tools_json, last_sync_ms, last_error
+        FROM mcp_servers ORDER BY name ASC
+        """.trimIndent(),
+        null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    McpServerConfig(
+                        id = c.getString(0),
+                        name = c.getString(1),
+                        endpointUrl = c.getString(2),
+                        authHeaderName = c.getString(3),
+                        authPrefix = c.getString(4),
+                        requiresAuth = c.getInt(5) == 1,
+                        enabled = c.getInt(6) == 1,
+                        discoveredTools = McpToolInfo.listFromJson(c.getString(7)),
+                        lastSyncMs = c.getLong(8),
+                        lastError = c.getString(9)
+                    )
+                )
+            }
+        }
+    }
+
+    fun upsertMcpServer(server: McpServerConfig) {
+        val cv = ContentValues().apply {
+            put("id", server.id)
+            put("name", server.name)
+            put("endpoint_url", server.endpointUrl)
+            put("auth_header_name", server.authHeaderName)
+            put("auth_prefix", server.authPrefix)
+            put("requires_auth", if (server.requiresAuth) 1 else 0)
+            put("enabled", if (server.enabled) 1 else 0)
+            put("discovered_tools_json", McpToolInfo.listToJson(server.discoveredTools))
+            put("last_sync_ms", server.lastSyncMs)
+            put("last_error", server.lastError)
+        }
+        writableDatabase.insertWithOnConflict("mcp_servers", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun deleteMcpServer(id: String) {
+        writableDatabase.delete("mcp_servers", "id = ?", arrayOf(id))
+    }
+
+    // --- Automation Run History (Phase 3 DB v2) ---
+
+    fun insertAutomationRun(run: AutomationRunRecord) {
+        val cv = ContentValues().apply {
+            put("id", run.id)
+            put("automation_id", run.automationId)
+            put("title", run.title)
+            put("status", run.status)
+            put("summary", run.summary.take(300))
+            put("conversation_id", run.conversationId)
+            put("duration_ms", run.durationMs)
+            put("created_at", run.createdAt)
+        }
+        writableDatabase.insertWithOnConflict("automation_runs", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getRecentAutomationRuns(limit: Int = 30): List<AutomationRunRecord> = readableDatabase.rawQuery(
+        """
+        SELECT id, automation_id, title, status, summary, conversation_id, duration_ms, created_at
+        FROM automation_runs ORDER BY created_at DESC LIMIT ?
+        """.trimIndent(),
+        arrayOf(limit.toString())
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                add(
+                    AutomationRunRecord(
+                        id = c.getString(0),
+                        automationId = c.getString(1),
+                        title = c.getString(2),
+                        status = c.getString(3),
+                        summary = c.getString(4),
+                        conversationId = c.getString(5),
+                        durationMs = c.getLong(6),
+                        createdAt = c.getLong(7)
+                    )
+                )
+            }
+        }
+    }
+
     private fun Cursor.toConversation(): ConversationRecord = ConversationRecord(
         id = getString(0),
         projectId = if (isNull(1)) null else getString(1),
@@ -408,6 +790,6 @@ class AppDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
 
     companion object {
         private const val DB_NAME = "antigravity.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }

@@ -2,6 +2,7 @@ package com.alam.antigravity.ui
 
 import android.Manifest
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.WindowManager
@@ -41,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.alam.antigravity.agent.ShellBackend
+import com.alam.antigravity.automation.NotificationHelper
 import com.alam.antigravity.llm.ModelSlot
 import com.alam.antigravity.ui.components.ApprovalDiffDialog
 import com.alam.antigravity.ui.components.DiffReviewDialog
@@ -53,6 +56,7 @@ import com.alam.antigravity.ui.screens.HomeScreen
 import com.alam.antigravity.ui.screens.ModelsUsageScreen
 import com.alam.antigravity.ui.screens.PluginsScreen
 import com.alam.antigravity.ui.screens.SettingsScreen
+import com.alam.antigravity.ui.screens.TerminalScreen
 import com.alam.antigravity.ui.theme.AntigravityTheme
 import com.alam.antigravity.ui.theme.GlassCard
 import com.alam.antigravity.ui.theme.GlassPill
@@ -80,6 +84,18 @@ private fun AntigravityRoot(activity: ComponentActivity, vm: AntigravityViewMode
     var showDiffReview by remember { mutableStateOf(false) }
     var openTranscript by remember { mutableStateOf<VoiceTranscriptRecord?>(null) }
     var pendingVoiceAction by remember { mutableStateOf<String?>(null) } // "dictate" | "live"
+    var notifyGranted by remember { mutableStateOf(NotificationHelper.hasPermission(context)) }
+
+    val notifyPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notifyGranted = granted
+        vm.showBanner(if (granted) "Notifications enabled." else "Notifications permission denied.")
+    }
+
+    fun requestNotifyPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifyGranted) {
+            notifyPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -147,6 +163,7 @@ private fun AntigravityRoot(activity: ComponentActivity, vm: AntigravityViewMode
                     onOpenModels = { vm.navigate(AppScreen.MODELS) },
                     onOpenAutomations = { vm.navigate(AppScreen.AUTOMATIONS) },
                     onOpenPlugins = { vm.navigate(AppScreen.PLUGINS) },
+                    onOpenTerminal = { vm.navigate(AppScreen.TERMINAL) },
                     onOpenConversation = { vm.openConversation(it) },
                     onNewConversation = { vm.startNewConversation(it) },
                     onDeleteConversation = { vm.deleteConversation(it) },
@@ -173,6 +190,7 @@ private fun AntigravityRoot(activity: ComponentActivity, vm: AntigravityViewMode
                     onBack = { vm.navigateBack() },
                     onNewChat = { vm.startNewConversation(ui.activeConversation?.projectId) },
                     onOpenModels = { vm.navigate(AppScreen.MODELS) },
+                    onOpenTerminal = { vm.navigate(AppScreen.TERMINAL) },
                     onOpenSidePanel = { showSidePanel = true },
                     onOpenDiffReview = { showDiffReview = true },
                     onOpenTranscript = { openTranscript = it },
@@ -216,14 +234,45 @@ private fun AntigravityRoot(activity: ComponentActivity, vm: AntigravityViewMode
                 AppScreen.PLUGINS -> PluginsScreen(
                     settingsSnapshot = settings,
                     settings = vm.settings,
+                    mcpServers = ui.mcpServers,
+                    hasMcpTokenFor = { vm.hasMcpToken(it) },
+                    maskedMcpTokenFor = { vm.maskedMcpToken(it) },
+                    onSaveMcpServer = { srv, tok -> vm.saveMcpServer(srv, tok) },
+                    onDeleteMcpServer = { vm.deleteMcpServer(it) },
+                    onToggleMcpEnabled = { vm.toggleMcpServerEnabled(it) },
+                    onSyncMcpServer = { vm.syncMcpServer(it) },
                     onBack = { vm.navigateBack() }
                 )
 
                 AppScreen.AUTOMATIONS -> AutomationsScreen(
                     settingsSnapshot = settings,
-                    settings = vm.settings,
+                    runHistory = ui.automationRuns,
                     onBack = { vm.navigateBack() },
-                    onRunPrompt = { id, prompt -> vm.runAutomation(id, prompt) }
+                    onRunPrompt = { id, prompt -> vm.runAutomation(id, prompt) },
+                    onSaveAutomation = { item ->
+                        if (item.intervalMinutes >= 15) requestNotifyPermission()
+                        vm.saveAndScheduleAutomation(item)
+                    },
+                    onToggleAutomation = { item ->
+                        if (!item.enabled && item.intervalMinutes >= 15) requestNotifyPermission()
+                        vm.toggleAutomationEnabled(item)
+                    },
+                    onDeleteAutomation = { vm.deleteAndCancelAutomation(it) },
+                    onOpenConversation = { convId -> vm.openConversationById(convId) }
+                )
+
+                AppScreen.TERMINAL -> TerminalScreen(
+                    workspaceId = vm.currentWorkspaceId(),
+                    workspacePath = vm.currentWorkspacePath(),
+                    activeBackend = ShellBackend.fromName(settings.shellBackend),
+                    termuxInstalled = ui.termuxInstalled,
+                    rishAvailable = ui.rishAvailable,
+                    history = ui.terminalHistory,
+                    isRunning = ui.terminalRunning,
+                    onSelectBackend = { vm.selectShellBackend(it) },
+                    onRunCommand = { vm.runTerminalCommand(it) },
+                    onClearHistory = { vm.clearTerminalHistory() },
+                    onBack = { vm.navigateBack() }
                 )
 
                 AppScreen.SETTINGS -> SettingsScreen(
@@ -231,10 +280,15 @@ private fun AntigravityRoot(activity: ComponentActivity, vm: AntigravityViewMode
                     settingsSnapshot = settings,
                     settings = vm.settings,
                     hasFastStt = hasFastStt,
+                    hasNotifyPermission = notifyGranted,
                     onBack = { vm.navigateBack() },
                     onOpenModels = { vm.navigate(AppScreen.MODELS) },
                     onOpenPlugins = { vm.navigate(AppScreen.PLUGINS) },
                     onOpenAutomations = { vm.navigate(AppScreen.AUTOMATIONS) },
+                    onOpenTerminal = { vm.navigate(AppScreen.TERMINAL) },
+                    onRequestNotifyPermission = { requestNotifyPermission() },
+                    onSaveEnvEntry = { k, v, isSec -> vm.saveEnvEntry(k, v, isSec) },
+                    onDeleteEnvEntry = { k, isSec -> vm.deleteEnvEntry(k, isSec) },
                     onShowBanner = { vm.showBanner(it) }
                 )
             }

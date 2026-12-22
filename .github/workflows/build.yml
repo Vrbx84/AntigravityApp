@@ -103,6 +103,6 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: Antigravity v1.0.${{ github.run_number }}
           body: |
-            Antigravity BYOK Multi-Provider Android App (Phase 1) — AMOLED Obsidian Liquid Glass UI, OpenRouter / NVIDIA NIM / Gemini / Claude / OpenAI / Groq / DeepSeek / Ollama / Custom BYOK hub, real SSE streaming, Model Slot Routing with auto-failover, and Android Keystore AES-256-GCM vault.
+            Antigravity BYOK Multi-Provider Android App (Phase 3) — SQLite DB v2 persistence (diffs/artifacts/tool traces/voice transcripts), MCP Streamable HTTP client (Keystore-encrypted tokens & tool discovery), 3-backend Shell Bridge (Sandbox sh / Termux RUN_COMMAND / Shizuku rish) + Terminal Console, native JobScheduler background Automations with run history & notifications, Keystore-encrypted Network Secrets, plus all Phase 1 & 2 features (Live Voice Chat, ReAct tools, Diff Review, 12-page Settings Hub).
           make_latest: true
           files: "*.apk"

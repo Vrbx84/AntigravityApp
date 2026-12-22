@@ -42,6 +42,8 @@ private val SLASH_ACTIONS = listOf(
     SlashAction("/chat", "Switch to direct Chat mode"),
     SlashAction("/files", "Open Workspace files"),
     SlashAction("/diff", "Review file changes"),
+    SlashAction("/terminal", "Open Terminal Console"),
+    SlashAction("/mcp", "Manage MCP Servers & Plugins"),
     SlashAction("/models", "Open Models & Usage"),
     SlashAction("/voice", "Start Live Voice Chat"),
     SlashAction("/new", "New conversation")
