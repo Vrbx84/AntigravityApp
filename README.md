@@ -1,52 +1,185 @@
 <div align="center">
 
 > **Personal / Non-Commercial BYOK Edition (`com.agy.byok`, port `45158`)**
-> Fork of [**Yhoanes/antigravity-android**](https://github.com/Yhoanes/antigravity-android) (`v2.42.1`, **BY-NC / Apache 2.0**, `LICENSE` & `NOTICE` retained intact) with embedded [**minhdevtry/agy-byom**](https://github.com/minhdevtry/agy-byom) (`v1.5.13`, **MIT**) running at `127.0.0.1:24181`.
-> Tap the floating **`BYOK`** pill inside Antigravity to open **BYOM Studio** (34+ providers: OpenRouter, NVIDIA NIM, Claude, OpenAI, Groq, DeepSeek, Ollama, ChatGPT, etc.), then tap **`↻ Sync & Reload`** to populate the native Antigravity Model Picker. Runs side-by-side with official `com.agy` (`45157`).
+> Fork of [**Yhoanes/antigravity-android**](https://github.com/Yhoanes/antigravity-android) (`v2.42.1`, **BY-NC / Apache 2.0**, `LICENSE` & `NOTICE` retained intact) with embedded [**minhdevtry/agy-byom**](https://github.com/minhdevtry/agy-byom) (`v1.5.13`, **MIT**) running at `127.0.0.1:24181`. Strictly for personal, non-commercial use.
 
   <br/>
 
   <img src="docs/assets/logo.png" alt="Antigravity for Android Logo" width="96" height="96" style="border-radius: 22px; margin-bottom: 12px;" />
 
-  <h1 align="center">Antigravity for Android</h1>
+  <h1 align="center">Antigravity BYOK for Android</h1>
 
-  <p><font color="#7d8590">Standalone <b>Google Antigravity</b> autonomous coding IDE &amp; native <b>ARM64 Bionic</b> reverse-engineering APK for Android — engineered by <a href="https://github.com/Yhoanes"><b>Yhoanes</b></a> (zero PRoot/Termux virtualization overhead).</font></p>
+  <p><font color="#7d8590">Exact standalone <b>Google Antigravity v2.42.1</b> Android IDE (engineered by <a href="https://github.com/Yhoanes"><b>Yhoanes</b></a>) upgraded with embedded <b>BYOM Studio</b> (by <a href="https://github.com/minhdevtry/agy-byom"><b>minhdevtry</b></a>) so you can plug in <b>OpenRouter, NVIDIA NIM, Claude, OpenAI, Groq, DeepSeek, Ollama</b>, and 34+ providers directly into the native model picker.</font></p>
 
   <p>
-    <code>v2.42.1</code> &nbsp;&bull;&nbsp;
-    <code>Android 7.0+</code> &nbsp;&bull;&nbsp;
-    <code>ARM64 v8.0-A+</code> &nbsp;&bull;&nbsp;
-    <code>Native Rust agy-box Engine</code> &nbsp;&bull;&nbsp;
-    <code>Smart Android Marketplace</code> &nbsp;&bull;&nbsp;
-    <code>USB-C OTG Bridge (ADB/UART)</code> &nbsp;&bull;&nbsp;
-    <code>Craft Anything + Ghidra 12.1.4</code> &nbsp;&bull;&nbsp;
-    <code>Live Voice Mode</code> &nbsp;&bull;&nbsp;
-    <code>Multi-Language UI (EN / ES / RU / AR / ZH-CN / ZH-TW)</code> &nbsp;&bull;&nbsp;
-    <code>Backup &amp; Restore + OTA</code> &nbsp;&bull;&nbsp;
-    <code>BY-NC / Apache 2.0</code>
+    <code>v2.42.1-byok-r4</code> &nbsp;&bull;&nbsp;
+    <code>com.agy.byok</code> &nbsp;&bull;&nbsp;
+    <code>Port 45158</code> &nbsp;&bull;&nbsp;
+    <code>Gateway 127.0.0.1:24181</code> &nbsp;&bull;&nbsp;
+    <code>agy-byom v1.5.13</code> &nbsp;&bull;&nbsp;
+    <code>Android 7.0+ (ARM64)</code> &nbsp;&bull;&nbsp;
+    <code>BY-NC / Apache 2.0 + MIT</code>
   </p>
 
   <p>
-    <a href="https://yhoanes.github.io/antigravity-android/"><b>Official Website &amp; Benchmarks</b></a> &nbsp;&bull;&nbsp;
-    <a href="https://github.com/Yhoanes/antigravity-android/releases/latest"><b>Download Signed APK (v2.42.1)</b></a> &nbsp;&bull;&nbsp;
-    <a href="https://github.com/Yhoanes/antigravity-android-plugins"><b>ARM64 Plugin Marketplace</b></a>
-  </p>
-
-  <!-- arm64-suite-badges -->
-  <p align="center">
-    <a href="https://yhoanes.github.io/antigravity-android/"><img src="https://img.shields.io/badge/Website-yhoanes.github.io-5e9eff?style=flat-square&amp;labelColor=0d1117" alt="Official Website" /></a>
-    <a href="https://github.com/Yhoanes/antigravity-android/releases/latest"><img src="https://img.shields.io/github/v/release/Yhoanes/antigravity-android?label=APK%20Release&amp;color=34d399&amp;labelColor=0d1117&amp;style=flat-square" alt="Latest APK Release" /></a>
-    <a href="https://discord.gg/BuMGkGCtBv"><img src="https://img.shields.io/badge/Discord-ARM64%20%26%20AI%20Lab-5865F2?style=flat-square&amp;logo=discord&amp;logoColor=white&amp;labelColor=0d1117" alt="Discord Community" /></a>
-    <a href="https://yhoanes.github.io/#support"><img src="https://img.shields.io/badge/Sponsor-USDT%20%C2%B7%20Binance-4c8dff?style=flat-square&amp;logo=tether&amp;logoColor=white&amp;labelColor=0d1117" alt="Sponsor Project" /></a>
+    <a href="https://github.com/Vrbx84/AntigravityApp/releases/download/v2.42.1-byok-r4/Antigravity-BYOK-v2.42.1-r4.apk"><b>Download BYOK APK (v2.42.1-byok-r4 · 156 MB)</b></a> &nbsp;&bull;&nbsp;
+    <a href="https://github.com/Vrbx84/AntigravityApp/releases/tag/v2.42.1-byok-r4"><b>Release Notes</b></a> &nbsp;&bull;&nbsp;
+    <a href="https://github.com/Yhoanes/antigravity-android"><b>Upstream Base (Yhoanes)</b></a> &nbsp;&bull;&nbsp;
+    <a href="https://github.com/minhdevtry/agy-byom"><b>BYOM Gateway (minhdevtry)</b></a>
   </p>
 
   <br/>
 
   <!-- Hero Visual -->
   <img alt="Antigravity for Android v2.42.1 Standalone Autonomous Agent IDE Interface" src="docs/assets/hero_home.jpg" width="100%" style="border-radius: 14px; border: 1px solid rgba(128, 128, 128, 0.2); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);" />
-  <p align="center"><font size="2" color="#7d8590">Antigravity v2.42.1 autonomous agent workspace on Android with custom Orchestrator/Executor model selection, Gemini 4 (Neon/Carbon/Argon/Hydrogen), multi-language UI (English, Español, Русский, العربية, 简体中文, 繁體中文) &amp; Live Voice Mode</font></p>
+  <p align="center"><font size="2" color="#7d8590">Exact Antigravity v2.42.1 workspace running as <code>com.agy.byok</code> side-by-side with official <code>com.agy</code>, with a draggable floating <code>BYOK</code> pill for BYOM Studio</font></p>
 
 </div>
+
+---
+
+## BYOK Edition — Download & Side-by-Side Specs
+
+| Property | Official Upstream (`Yhoanes`) | This BYOK Edition |
+| :--- | :--- | :--- |
+| **Display Name** | `Antigravity` | **`Antigravity BYOK`** |
+| **Package ID** | `com.agy` | **`com.agy.byok`** *(installs side-by-side)* |
+| **HTTPS Core Port** | `45157` | **`45158`** |
+| **BYOM Gateway** | — | **`127.0.0.1:24181`** (`agy-byom v1.5.13`) |
+| **Latest Release** | [`Yhoanes/antigravity-android`](https://github.com/Yhoanes/antigravity-android/releases/latest) | [`v2.42.1-byok-r4`](https://github.com/Vrbx84/AntigravityApp/releases/tag/v2.42.1-byok-r4) |
+| **Signed APK Size** | — | **`156 MB`** (`163,564,949` bytes) |
+| **SHA-256** | — | `5e507576ca524dfbd48f467c841fcceed2ce23996623d12f17ef1e54657b4334` |
+| **OTA Updates Feed** | `Yhoanes/antigravity-android` | `Vrbx84/AntigravityApp` |
+| **Archive Branch** | — | [`legacy-compose-byok`](https://github.com/Vrbx84/AntigravityApp/tree/legacy-compose-byok) *(Kotlin/Compose `v1.0.3`, `6.99 MB`)* |
+
+> [!TIP]
+> **First-Launch Note:** On first launch, the app extracts its bundled Bionic/Glibc ARM64 runtime (~150 MB) and starts the local `agy-byom` gateway automatically. Wait for the splash screen to dismiss before tapping **`BYOK`**.
+
+---
+
+## Quick Start: Using BYOK / BYOM Studio
+
+1. **Install APK:** Download [`Antigravity-BYOK-v2.42.1-r4.apk`](https://github.com/Vrbx84/AntigravityApp/releases/download/v2.42.1-byok-r4/Antigravity-BYOK-v2.42.1-r4.apk) and verify SHA-256 if desired. It installs alongside official `com.agy` without overwriting your existing chats or settings.
+2. **Open BYOM Studio:** Drag or tap the floating **`BYOK`** pill (`#0F1013` with `#2F71E3` border) on the right edge of Antigravity to open the full-screen embedded dashboard at `http://127.0.0.1:24181/studio`.
+3. **Add Providers & API Keys:** Choose from **34 built-in presets** — `openrouter`, `nvidia`, `gemini`, `anthropic`, `openai`, `openai-responses`, `groq`, `deepseek`, `ollama`, `lmstudio`, `vllm`, `chatgpt`, `kiro`, `xai`, `mistral`, `codestral`, `fireworks`, `together`, `cerebras`, `sambanova`, `siliconflow`, `dashscope`, `qwen`, `kimi`, `minimax`, `novita`, `huggingface`, `workers-ai`, `aimlapi`, `opencode`, `opencode-go`, `undersky`, `zai`, `llamacpp`.
+4. **Sync Into Native Picker:** Tap **`↻ Sync & Reload`** in the top-right corner of BYOM Studio. This executes:
+   ```bash
+   agy-byom sync-antigravity --unlock-orchestrator
+   ```
+   writes into `$filesDir/.gemini/antigravity-app/settings.json`, and relaunches `CoreServerService` (`CoreServerService.requestRelaunch()`).
+5. **Use Any Model:** Open Antigravity's native Model Picker — your custom BYOK models (and unlocked **Orchestrator / `/swarm`** slots) appear right inside the official UI. Native Google models continue to pass through upstream normally.
+
+---
+
+## BYOK Integration Architecture
+
+```mermaid
+flowchart LR
+    UI["MainActivity<br/>(Exact Antigravity v2.42.1 Workbench)"]
+    PILL["ByomStudioOverlay<br/>(Draggable BYOK Pill + WebView /studio)"]
+    SUP["ByomGatewaySupervisor<br/>(127.0.0.1:24181 lifecycle & config.json 0600)"]
+    BIN["agy-byom v1.5.13<br/>(linux-arm64 local gateway)"]
+    LS["language_server<br/>(CoreServerService :45158)"]
+    CFG["$filesDir/.config/agy-byom/config.json<br/>+ .gemini/antigravity-app/settings.json"]
+    EXT["34+ BYOK Providers<br/>(OpenRouter, NVIDIA, Claude, Groq, Ollama...)"]
+    GOOG["Google Upstream Passthrough<br/>(daily-cloudcode-pa / generativelanguage)"]
+
+    UI --> PILL
+    PILL -->|"ensureStarted / loadUrl"| BIN
+    PILL -->|"Sync & Reload"| SUP
+    SUP --> CFG
+    SUP -->|"spawns & drains logs/byom.log"| BIN
+    LS -->|"CLOUD_CODE_URL / --api_server_url"| BIN
+    BIN --> EXT
+    BIN --> GOOG
+```
+
+- **Fail-Safe Fallback:** If `agy-byom` is absent or fails to bind `127.0.0.1:24181`, `RuntimeManager` automatically falls back to Google's upstream URLs (`https://generativelanguage.googleapis.com` and `https://daily-cloudcode-pa.googleapis.com`) so startup never crashes.
+- **No Forced Fake API Key:** `GOOGLE_API_KEY` is intentionally **not** overridden so existing Google OAuth sessions remain functional alongside BYOK providers.
+- **Strict Localhost Config:** `ByomGatewaySupervisor` seeds `$filesDir/.config/agy-byom/config.json` with `chmod 0600` (`android.system.Os.chmod`), `host: "127.0.0.1"`, `port: 24181`, `logPrompts: false`, `unlockOrchestrator: true`, `exposeTierAliases: true`, and `hubSettingsPath` pointing to `$filesDir/.gemini/antigravity-app/settings.json`.
+
+### Modified / Added Files Over Upstream `Yhoanes/antigravity-android v2.42.1`
+
+| File | Role |
+| :--- | :--- |
+| `app/src/main/java/com/agy/core/ByomGatewaySupervisor.java` *(new)* | Manages `agy-byom serve --port 24181`, `config.json` seeding (`0600`), env vars (`HOME`, `XDG_*`, `AGY_BYOM_CONFIG_DIR`, `AGY_BYOM_URL`, `TMPDIR`, `SSL_CERT_FILE`, `GODEBUG=netdns=go`), `logs/byom.log`, `syncSettings()`, and `stop()`. |
+| `app/src/main/java/com/agy/ui/ByomStudioOverlay.java` *(new)* | Adds draggable **`BYOK`** pill (`#0F1013` / `#2F71E3`) and full-screen `#070708` WebView overlay for `http://127.0.0.1:24181/studio` with `← Back` and `↻ Sync & Reload`. |
+| `app/src/main/java/com/agy/core/CoreLauncher.java` | Calls `ByomGatewaySupervisor.ensureStarted(runtime, filesDir)` before starting `language_server`. |
+| `app/src/main/java/com/agy/core/CoreEnvironment.java` | Exports `CLOUD_CODE_URL`, `GOOGLE_GEMINI_BASE_URL`, `AICODE_ENDPOINT_URL`, and `AGY_BYOM_URL` to `http://127.0.0.1:24181` when gateway is ready. |
+| `app/src/main/java/com/agy/runtime/RuntimeManager.java` | Routes `--api_server_url` and `--cloud_code_endpoint` through `127.0.0.1:24181` when ready, with graceful fallback to Google URLs. |
+| `app/src/main/java/com/agy/core/CoreServerService.java` | Calls `ByomGatewaySupervisor.stop()` in `onDestroy()`. |
+| `app/src/main/java/com/agy/ui/MainActivity.java` | Attaches `ByomStudioOverlay`, keeps pill above splash, handles Back navigation, and cleans up in `onDestroy()`. |
+| `app/src/main/java/com/agy/update/AppUpdateManager.java` | Points OTA update checks to `https://api.github.com/repos/Vrbx84/AntigravityApp/releases/latest` (`Antigravity-Android-BYOK/2.42.1`). |
+| `config/app.env` | Sets `PKG_DEV=com.agy.byok`, `APP_NAME_DEV=Antigravity BYOK`, `PORT_DEV=45158` (`PKG=com.agy` untouched so Java imports stay unchanged). |
+| `build/phases/00-dev.sh` | Makes `android:debuggable="true"` conditional on `BYOK_DEBUG=1` so production BYOK builds are non-debuggable. |
+| `.gitignore` | Ignores `core/tools/agy-byom` so mutated local binaries are never committed; CI always fetches the pristine release. |
+| `.github/workflows/build.yml` *(new)* | Zero-Gradle GitHub Actions pipeline: JDK 21, Android SDK `build-tools` `PATH`, pristine `agy-byom-linux-arm64 v1.5.13` download + fail-closed SHA-256 verification, Secrets signing (`SIGNING_ENV`), `bash build.sh --dev`, `apksigner` / `aapt` checks, release publishing (`paths-ignore` skips docs-only commits). |
+
+---
+
+## Building From Source (Zero-Gradle Pipeline)
+
+Like upstream `Yhoanes/antigravity-android`, this repository builds deterministically with **pure Bash + `aapt` + `javac` + `r8.jar` + `zipalign` + `apksigner` + `python3`** (no Gradle):
+
+```bash
+# 1. Fetch pristine agy-byom v1.5.13 (linux-arm64) and verify SHA-256
+mkdir -p core/tools
+curl -fSL "https://github.com/minhdevtry/agy-byom/releases/download/v1.5.13/agy-byom-linux-arm64" -o core/tools/agy-byom
+echo "cbbd53dbb78df567023007c8c05d68fa464eed44cb50041b7d49d8419202ed68  core/tools/agy-byom" | sha256sum -c -
+chmod 755 core/tools/agy-byom
+
+# 2. Optional: configure signing env (KEYSTORE, KEY_ALIAS, KEY_PASS, STORE_PASS)
+export SIGNING_ENV=/path/to/signing.env
+
+# 3. Build side-by-side BYOK APK (targets API 28 for Android 10+ W^X execve)
+chmod +x build.sh web/build.sh build/lib/*.sh build/phases/*.sh
+bash build.sh --dev   # outputs dist/antigravity-dev.apk (com.agy.byok, port 45158)
+```
+
+> [!WARNING]
+> **Binary Integrity Note:** Do **not** commit a local `core/tools/agy-byom` after executing it inside `com.agy` — runtime DNS path rewriting can mutate `etc/resolv` inside the binary bytes in-place (`cbbd53db...` → `68c1bb40...`). Always download and SHA-256-verify the pristine release binary during build (as `.github/workflows/build.yml` enforces).
+
+### Required GitHub Secrets for Fork CI
+- `RELEASE_KEYSTORE_B64` (base64-encoded release keystore)
+- `RELEASE_KEYSTORE_PASSWORD`
+- `RELEASE_KEY_ALIAS`
+- `RELEASE_KEY_PASSWORD`
+
+---
+
+## Known Caveats & Troubleshooting
+
+- **Go DNS on Android (`/etc/resolv.conf`):** `ByomGatewaySupervisor` sets `GODEBUG=netdns=go` and `SSL_CERT_FILE`, and strips `LD_LIBRARY_PATH` / `LD_PRELOAD` for clean static execution. If an external provider returns a DNS lookup error on-device, inspect **`$filesDir/logs/byom.log`** (reachable via Android shell/Shizuku or app data) to diagnose resolver behavior.
+- **Gateway Offline Message in BYOM Studio:** Verify `agy-byom` exists in `runtime/bin/` and check `$filesDir/logs/byom.log` for exit code or port `24181` conflicts.
+- **Legacy Standalone Compose Client:** The earlier lightweight Kotlin/Jetpack Compose client (`com.alam.antigravity`, `v1.0.1`–`v1.0.3`, `6.99 MB`) is preserved intact on branch [`legacy-compose-byok`](https://github.com/Vrbx84/AntigravityApp/tree/legacy-compose-byok) and release [`v1.0.3`](https://github.com/Vrbx84/AntigravityApp/releases/tag/v1.0.3).
+
+---
+
+## Attribution & License Summary (BYOK Fork)
+
+- **Upstream Android IDE (`v2.29.0` – `v2.42.1`):** Engineered by **[Yhoanes](https://github.com/Yhoanes)** — [`https://github.com/Yhoanes/antigravity-android`](https://github.com/Yhoanes/antigravity-android). Licensed under **Non-Commercial & Mandatory Attribution License (BY-NC / Apache 2.0)**; [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) are retained intact. Strictly personal/non-commercial use only.
+- **Embedded Local BYOM Gateway (`v1.5.13`):** **[minhdevtry/agy-byom](https://github.com/minhdevtry/agy-byom)** — **MIT License**.
+- **Original Bionic Host Foundation:** **[werdio325-png/antigravity-android](https://github.com/werdio325-png/antigravity-android)** — **Apache License 2.0**.
+
+---
+
+## Upstream Base Features (`Yhoanes/antigravity-android` `v2.42.1`)
+
+The sections below are retained from upstream `Yhoanes/antigravity-android` (`v2.42.1`) documenting all core IDE, native Rust `agy-box`, Craft Anything + Ghidra 12.1.4, Live Voice, and Marketplace features inherited verbatim by this BYOK build.
+
+  <p align="center">
+    <a href="https://yhoanes.github.io/antigravity-android/"><b>Official Website &amp; Benchmarks</b></a> &nbsp;&bull;&nbsp;
+    <a href="https://github.com/Yhoanes/antigravity-android/releases/latest"><b>Upstream APK (Non-BYOK v2.42.1)</b></a> &nbsp;&bull;&nbsp;
+    <a href="https://github.com/Yhoanes/antigravity-android-plugins"><b>ARM64 Plugin Marketplace</b></a>
+  </p>
+
+  <!-- arm64-suite-badges -->
+  <p align="center">
+    <a href="https://yhoanes.github.io/antigravity-android/"><img src="https://img.shields.io/badge/Website-yhoanes.github.io-5e9eff?style=flat-square&amp;labelColor=0d1117" alt="Official Website" /></a>
+    <a href="https://github.com/Yhoanes/antigravity-android/releases/latest"><img src="https://img.shields.io/github/v/release/Yhoanes/antigravity-android?label=Upstream%20Release&amp;color=34d399&amp;labelColor=0d1117&amp;style=flat-square" alt="Latest Upstream APK Release" /></a>
+    <a href="https://discord.gg/BuMGkGCtBv"><img src="https://img.shields.io/badge/Discord-ARM64%20%26%20AI%20Lab-5865F2?style=flat-square&amp;logo=discord&amp;logoColor=white&amp;labelColor=0d1117" alt="Discord Community" /></a>
+    <a href="https://yhoanes.github.io/#support"><img src="https://img.shields.io/badge/Sponsor-USDT%20%C2%B7%20Binance-4c8dff?style=flat-square&amp;logo=tether&amp;logoColor=white&amp;labelColor=0d1117" alt="Sponsor Project" /></a>
+  </p>
 
 ---
 
