@@ -2,6 +2,7 @@ package com.agy.core;
 
 import android.util.Log;
 
+import com.agy.runtime.NetworkConfigWriter;
 import com.agy.runtime.RuntimeManager;
 import com.agy.util.AtomicFileWriter;
 import com.agy.util.FileModeUtil;
@@ -10,6 +11,7 @@ import com.agy.util.ProcessUtils;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -71,14 +73,16 @@ public final class ByomGatewaySupervisor {
                 FileModeUtil.setExec(bin);
                 File cfgDir = configDir(filesDir);
                 cfgDir.mkdirs();
+                ensureResolvConf(runtime, filesDir);
                 seedConfigIfNeeded(cfgDir, runtime.getAppDataDir());
+                File execBin = prepareDnsPatchedBinary(bin, cfgDir);
 
                 File logDir = new File(filesDir, "logs");
                 logDir.mkdirs();
                 File logFile = new File(logDir, "byom.log");
 
                 ProcessBuilder pb = new ProcessBuilder(
-                        bin.getAbsolutePath(),
+                        execBin.getAbsolutePath(),
                         "serve",
                         "--port", String.valueOf(PORT)
                 );
@@ -129,9 +133,11 @@ public final class ByomGatewaySupervisor {
         try {
             File cfgDir = configDir(filesDir);
             cfgDir.mkdirs();
+            ensureResolvConf(runtime, filesDir);
             seedConfigIfNeeded(cfgDir, runtime.getAppDataDir());
+            File execBin = prepareDnsPatchedBinary(bin, cfgDir);
             ProcessBuilder pb = new ProcessBuilder(
-                    bin.getAbsolutePath(),
+                    execBin.getAbsolutePath(),
                     "sync-antigravity",
                     "--unlock-orchestrator"
             );
@@ -175,6 +181,117 @@ public final class ByomGatewaySupervisor {
 
     private static File configDir(File filesDir) {
         return new File(filesDir, ".config/agy-byom");
+    }
+
+    /**
+     * Ensures $filesDir/etc/resolv.conf exists and has at least one nameserver so
+     * Go's pure-Go resolver (reading "etc//resolv.conf" with cwd=$filesDir) never
+     * falls back to [::1]:53 on Android.
+     */
+    private static void ensureResolvConf(RuntimeManager runtime, File filesDir) {
+        File resolv = new File(filesDir, "etc/resolv.conf");
+        try {
+            NetworkConfigWriter.write(runtime.appContext());
+        } catch (Throwable t) {
+            Log.w(TAG, "NetworkConfigWriter failed: " + t.getMessage());
+        }
+        if (resolv.isFile() && resolv.length() >= 12) {
+            return;
+        }
+        try {
+            File etcDir = resolv.getParentFile();
+            if (etcDir != null) {
+                etcDir.mkdirs();
+            }
+            AtomicFileWriter.writeText(resolv, "nameserver 8.8.8.8\nnameserver 1.1.1.1\n");
+        } catch (Throwable t) {
+            Log.w(TAG, "fallback resolv.conf write failed: " + t.getMessage());
+        }
+    }
+
+    /**
+     * Copies agy-byom into cfgDir/agy-byom-dns and rewrites the exact 16-byte
+     * literal "/etc/resolv.conf" (or "/proc/self/fd/99") to "etc//resolv.conf"
+     * so pure-Go DNS reads $filesDir/etc/resolv.conf (cwd=$filesDir) without
+     * mutating runtime/bin/agy-byom or requiring LD_PRELOAD.
+     */
+    private static File prepareDnsPatchedBinary(File srcBin, File cfgDir) {
+        File dstBin = new File(cfgDir, "agy-byom-dns");
+        File stampFile = new File(cfgDir, "agy-byom-dns.stamp");
+        String expectedStamp = srcBin.length() + ":" + srcBin.lastModified();
+        try {
+            if (dstBin.isFile() && dstBin.length() == srcBin.length() && stampFile.isFile()) {
+                byte[] sb = readAllBytes(stampFile);
+                if (expectedStamp.equals(new String(sb, StandardCharsets.UTF_8).trim())) {
+                    FileModeUtil.setExec(dstBin);
+                    return dstBin;
+                }
+            }
+            byte[] data = readAllBytes(srcBin);
+            byte[] target = "etc//resolv.conf".getBytes(StandardCharsets.US_ASCII); // 16 bytes
+            byte[] n1 = "/etc/resolv.conf".getBytes(StandardCharsets.US_ASCII);     // 16 bytes
+            byte[] n2 = "/proc/self/fd/99".getBytes(StandardCharsets.US_ASCII);     // 16 bytes
+            int patched = replaceInPlace(data, n1, target) + replaceInPlace(data, n2, target);
+            File tmp = new File(cfgDir, "agy-byom-dns.tmp");
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(data);
+                fos.getFD().sync();
+            }
+            FileModeUtil.setExec(tmp);
+            if (dstBin.exists()) {
+                dstBin.delete();
+            }
+            if (!tmp.renameTo(dstBin)) {
+                Log.w(TAG, "rename agy-byom-dns failed; falling back to srcBin");
+                return srcBin;
+            }
+            FileModeUtil.setExec(dstBin);
+            AtomicFileWriter.writeText(stampFile, expectedStamp + "\n");
+            Log.i(TAG, "prepared agy-byom-dns (patched " + patched + " resolv.conf literal(s))");
+            return dstBin;
+        } catch (Throwable t) {
+            Log.w(TAG, "prepareDnsPatchedBinary failed, using srcBin: " + t.getMessage());
+            return srcBin;
+        }
+    }
+
+    private static int replaceInPlace(byte[] buf, byte[] needle, byte[] repl) {
+        if (needle.length != repl.length || needle.length == 0) {
+            return 0;
+        }
+        int hits = 0;
+        byte first = needle[0];
+        int limit = buf.length - needle.length;
+        for (int i = 0; i <= limit; i++) {
+            if (buf[i] != first) {
+                continue;
+            }
+            boolean match = true;
+            for (int j = 1; j < needle.length; j++) {
+                if (buf[i + j] != needle[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                System.arraycopy(repl, 0, buf, i, repl.length);
+                hits++;
+                i += needle.length - 1;
+            }
+        }
+        return hits;
+    }
+
+    private static byte[] readAllBytes(File file) throws Exception {
+        try (FileInputStream fis = new FileInputStream(file);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream((int) Math.min(file.length(), 16 * 1024 * 1024))) {
+            byte[] chunk = new byte[65536];
+            int n;
+            while ((n = fis.read(chunk)) != -1) {
+                bos.write(chunk, 0, n);
+            }
+            return bos.toByteArray();
+        }
     }
 
     private static void applyGatewayEnv(ProcessBuilder pb, RuntimeManager runtime, File filesDir, File cfgDir) {
