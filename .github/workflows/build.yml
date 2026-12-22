@@ -78,16 +78,27 @@ jobs:
           chmod +x build.sh web/build.sh
           chmod +x build/lib/*.sh build/phases/*.sh 2>/dev/null || true
 
-      - name: Build Antigravity BYOK APK (com.agy.byok, port 45158)
+      - name: Build Antigravity BYOK APK (com.alam.antigravity, port 45158, updater disabled)
         run: |
+          export BYOK_VERSION_CODE=$((63 + ${{ github.run_number }}))
+          export BYOK_VERSION_NAME="2.42.1-byok-r${{ github.run_number }}"
+          echo "Building com.alam.antigravity versionCode=$BYOK_VERSION_CODE versionName=$BYOK_VERSION_NAME"
           bash build.sh --dev
           ls -lh dist/
           cp dist/antigravity-dev.apk "${{ steps.signing.outputs.apk_name }}"
 
-      - name: Verify APK Signing Certificate & Metadata
+      - name: Verify APK Signing Certificate, Package & Hardened Permissions
         run: |
           apksigner verify --print-certs "${{ steps.signing.outputs.apk_name }}"
-          aapt dump badging "${{ steps.signing.outputs.apk_name }}" | head -n 10
+          BADGING="$(aapt dump badging "${{ steps.signing.outputs.apk_name }}")"
+          echo "$BADGING" | head -n 10
+          echo "$BADGING" | grep -q "package: name='com.alam.antigravity'"
+          PERMS="$(aapt dump permissions "${{ steps.signing.outputs.apk_name }}")"
+          echo "$PERMS"
+          if echo "$PERMS" | grep -q "REQUEST_INSTALL_PACKAGES"; then
+            echo "FAIL: REQUEST_INSTALL_PACKAGES still present!"
+            exit 1
+          fi
           sha256sum "${{ steps.signing.outputs.apk_name }}"
 
       - name: Upload APK Artifact
@@ -114,11 +125,14 @@ jobs:
           tag_name: v2.42.1-byok-r${{ github.run_number }}
           name: Antigravity BYOK v2.42.1 (r${{ github.run_number }})
           body: |
-            Personal / Non-Commercial BYOK build of **Antigravity for Android v2.42.1** (`com.agy.byok`, port `45158`, runs side-by-side with `com.agy`) with embedded **`agy-byom v1.5.13`** (`linux-arm64`, `127.0.0.1:24181`).
+            Personal / Non-Commercial BYOK build of **Antigravity for Android v2.42.1** (`com.alam.antigravity`, port `45158`, runs side-by-side with `com.agy`) with embedded **`agy-byom v1.5.13`** (`linux-arm64`, `127.0.0.1:24181`).
 
+            - **Hardened (`r${{ github.run_number }}`):** Package ID switched to `com.alam.antigravity` (updates cleanly over `v1.0.3` / future `com.alam.antigravity` builds using the same permanent release key), **in-app auto-updater disabled** (`REQUEST_INSTALL_PACKAGES`, `UpdateApkProvider`, and Shizuku `pm install -r` removed), `usesCleartextTraffic="false"` (localhost `127.0.0.1` permitted via `network_security_config.xml`), dynamic `versionCode`.
             - Tap the floating **`BYOK`** pill inside Antigravity to open **BYOM Studio** (34+ providers: OpenRouter, NVIDIA NIM, Claude, OpenAI, Groq, DeepSeek, Ollama, ChatGPT, Kiro, xAI, Mistral, etc.).
             - Tap **`↻ Sync & Reload`** to inject configured models + Orchestrator/`/swarm` directly into the native Antigravity Model Picker.
             - Upstream Google models continue to pass through normally.
+
+            **Note:** Official `Yhoanes/antigravity-android` base uses `targetSdkVersion 28` (for Android 10+ W^X `execve`), `MANAGE_EXTERNAL_STORAGE`, and bundled `rish*.dex` / ARM64 binaries, so Google Play Protect may still display an unverified/older-SDK warning during sideload.
 
             **Attribution (Mandatory BY-NC / Apache 2.0):**
             - Base Android IDE port engineered by **Yhoanes**: https://github.com/Yhoanes/antigravity-android (LICENSE & NOTICE retained intact; non-commercial personal use only).

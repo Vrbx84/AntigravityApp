@@ -50,7 +50,6 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application
@@ -59,7 +58,7 @@
         android:hardwareAccelerated="true"
         android:largeHeap="true"
         android:extractNativeLibs="true"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="false"
         android:requestLegacyExternalStorage="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher"
@@ -148,11 +147,7 @@
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <provider
-            android:name="com.agy.update.UpdateApkProvider"
-            android:authorities="com.agy.updateprovider"
-            android:exported="false"
-            android:grantUriPermissions="true" />
+        <!-- UpdateApkProvider removed: in-app auto-updater is disabled in this build. -->
 
         <!--
           Storage Access Framework provider: exposes Antigravity HOME (filesDir)

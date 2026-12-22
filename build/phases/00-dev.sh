@@ -60,6 +60,12 @@ if [ "$DEV_MODE" -eq 1 ]; then
     sed -i "s|android:authorities=\"$PKG.updateprovider\"|android:authorities=\"$PKG_DEV.updateprovider\"|g" "$TARGET_MANIFEST"
     sed -i "s|android:authorities=\"$PKG.documents\"|android:authorities=\"$PKG_DEV.documents\"|g" "$TARGET_MANIFEST"
     sed -i "s|android:authorities=\"$PKG.shizuku\"|android:authorities=\"$PKG_DEV.shizuku\"|g" "$TARGET_MANIFEST"
+    if [ -n "${BYOK_VERSION_CODE:-}" ]; then
+        sed -i "s|android:versionCode=\"[^\"]*\"|android:versionCode=\"$BYOK_VERSION_CODE\"|" "$TARGET_MANIFEST"
+    fi
+    if [ -n "${BYOK_VERSION_NAME:-}" ]; then
+        sed -i "s|android:versionName=\"[^\"]*\"|android:versionName=\"$BYOK_VERSION_NAME\"|" "$TARGET_MANIFEST"
+    fi
     if [ "${BYOK_DEBUG:-0}" -eq 1 ]; then
         sed -i "s|<application|<application android:debuggable=\"true\"|g" "$TARGET_MANIFEST"
     fi
