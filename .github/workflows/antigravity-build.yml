@@ -4,13 +4,8 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths:
-      - 'App Creator/AntigravityBYOKApp/AntigravityApp/**'
-      - '.github/workflows/antigravity-build.yml'
   pull_request:
     branches: [main]
-    paths:
-      - 'App Creator/AntigravityBYOKApp/AntigravityApp/**'
   workflow_dispatch:
     inputs:
       version_name:
@@ -20,10 +15,6 @@ on:
 
 permissions:
   contents: read
-
-env:
-  APP_DIR: App Creator/AntigravityBYOKApp/AntigravityApp
-  GRADLE_VERSION: 9.3.1
 
 jobs:
   build:
@@ -50,14 +41,10 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Make gradlew executable
-        run: |
-          cd ${{ env.APP_DIR }}
-          chmod +x gradlew
+        run: chmod +x ./gradlew
 
       - name: Verify Gradle Wrapper
-        run: |
-          cd ${{ env.APP_DIR }}
-          ./gradlew --version
+        run: ./gradlew --version
 
       - name: Cache Gradle packages
         uses: actions/cache@v4
@@ -71,7 +58,6 @@ jobs:
 
       - name: Build Release APK
         run: |
-          cd ${{ env.APP_DIR }}
           ./gradlew assembleRelease \
             -PappVersionCode=${{ github.run_number }} \
             -PappVersionName=${{ github.event.inputs.version_name || format('1.0.{0}', github.run_number) }} \
@@ -80,7 +66,6 @@ jobs:
 
       - name: Verify Release APK Signature
         run: |
-          cd ${{ env.APP_DIR }}
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
           echo "APK: $APK_PATH"
           apksigner verify --print-certs "$APK_PATH"
@@ -90,7 +75,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: antigravity-release-apk
-          path: ${{ env.APP_DIR }}/app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 30
 
   release:
