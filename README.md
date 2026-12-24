@@ -52,6 +52,9 @@ Always grab the newest signed APK from the **Latest Release** page (so you never
 2. This runs `agy-byom sync-antigravity --unlock-orchestrator`, updates `$filesDir/.gemini/antigravity-app/settings.json`, and relaunches the core service.
 3. Open Antigravity's native **Model Picker** — your synced BYOK models (and unlocked Orchestrator / `/swarm` slots) appear right inside the app, while Google models keep passing through upstream.
 
+### Project Storage
+New project workspaces use the shared internal-storage folder `Internal storage/AntigravityProjects` when Android storage access is granted. If access is unavailable, the app falls back to its private files folder. Runtime files, credentials, and app settings remain in private app storage either way.
+
 ---
 
 ## App Overview
