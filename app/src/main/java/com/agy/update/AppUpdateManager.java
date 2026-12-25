@@ -95,7 +95,7 @@ public final class AppUpdateManager {
             }
         } catch (Throwable ignored) {
         }
-        return "2.42.1";
+        return "2.43.3";
     }
 
     public static String normalizeVersion(String raw) {

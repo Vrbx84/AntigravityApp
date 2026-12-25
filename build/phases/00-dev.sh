@@ -50,7 +50,6 @@ TARGET_RES="$BUILD_DIR/res"
 TARGET_MANIFEST="$MANIFEST_XML"
 
 if [ "$DEV_MODE" -eq 1 ]; then
-    GEN_XML="$BUILD_DIR/res/values/gen.xml"
     TARGET_MANIFEST="$BUILD_DIR/AndroidManifest.xml"
     cp -f "$MANIFEST_XML" "$TARGET_MANIFEST"
     export GEN_XML TARGET_MANIFEST PKG PKG_DEV APP_NAME_DEV PORT_DEV BYOK_VERSION_CODE BYOK_VERSION_NAME BYOK_DEBUG
@@ -78,6 +77,7 @@ pkg = os.environ["PKG"]
 pkg_dev = os.environ["PKG_DEV"]
 mx = read_text(manifest_path)
 mx = mx.replace(f'package="{pkg}"', f'package="{pkg_dev}"')
+mx = mx.replace(f'"{pkg}.permission.INTERNAL_IPC"', f'"{pkg_dev}.permission.INTERNAL_IPC"')
 for suffix in ("updateprovider", "documents", "shizuku"):
     mx = mx.replace(f'android:authorities="{pkg}.{suffix}"', f'android:authorities="{pkg_dev}.{suffix}"')
 vc = os.environ.get("BYOK_VERSION_CODE", "")

@@ -26,6 +26,8 @@ import java.util.List;
 import com.agy.bridge.AndroidBridge;
 import com.agy.core.CoreRuntimeState;
 import com.agy.core.CoreServiceLauncher;
+import com.agy.host.HostDashboardView;
+import com.agy.host.HostModePrefs;
 import com.agy.oauth.OAuthManager;
 import com.agy.oauth.OAuthTokenStore;
 import com.agy.runtime.RuntimeManager;
@@ -50,7 +52,6 @@ public class MainActivity extends Activity
 
     private static final String TAG = "MainActivity";
     private static final String ONBOARDING_PREFS = "agy_onboarding_prefs";
-    private static final String KEY_STORAGE_PROMPTED = "storage_prompted";
     private static final String KEY_BATTERY_PROMPTED = "battery_prompted";
     private static final int REQUEST_STORAGE = 100;
     private static final int REQUEST_FILE_CHOOSER = 1002;
@@ -76,6 +77,7 @@ public class MainActivity extends Activity
     private WebViewHost webViewHost;
     private SplashController splash;
     private ByomStudioOverlay byomOverlay;
+    private HostDashboardView hostDashboardView;
     private FrameLayout rootLayout;
 
     private boolean appLoaded = false;
@@ -98,12 +100,17 @@ public class MainActivity extends Activity
     };
 
     private void watchCore() {
+        if (hostDashboardView != null) {
+            return;
+        }
         String error = CoreRuntimeState.lastError;
         if (error != null) {
-            if (CoreRuntimeState.restarting) {
-                splash.showTransient(error);
-            } else {
-                splash.showFatalError(error);
+            if (splash != null) {
+                if (CoreRuntimeState.restarting) {
+                    splash.showTransient(error);
+                } else {
+                    splash.showFatalError(error);
+                }
             }
             return;
         }
@@ -112,15 +119,17 @@ public class MainActivity extends Activity
             if (!appLoaded || (loadedGeneration > 0 && generation != loadedGeneration)) {
                 appLoaded = true;
                 loadedGeneration = generation;
-                splash.clearFatal();
-                if (generation > 1) {
-                    splash.showLoading();
+                if (splash != null) {
+                    splash.clearFatal();
+                    if (generation > 1) {
+                        splash.showLoading();
+                    }
                 }
                 webViewHost.loadApp();
                 handler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        if (appLoaded && !splash.isFatalShown()) {
+                        if (appLoaded && splash != null && !splash.isFatalShown()) {
                             Log.w(TAG, "watchdog: auto-dismissing splash after timeout");
                             dismissSplash();
                         }
@@ -134,7 +143,7 @@ public class MainActivity extends Activity
             splashDeadline = Math.max(splashDeadline, System.currentTimeMillis() + SPLASH_TIMEOUT_MS);
             return;
         }
-        if (CoreRuntimeState.serverUrl == null && !splash.isFatalShown()
+        if (CoreRuntimeState.serverUrl == null && splash != null && !splash.isFatalShown()
                 && System.currentTimeMillis() > splashDeadline) {
             splash.showFatalError("core did not start within " + (SPLASH_TIMEOUT_MS / 1000) + "s");
         }
@@ -156,15 +165,38 @@ public class MainActivity extends Activity
         shizukuBridge = new ShizukuBridge(this);
         androidBridge = new AndroidBridge(this, runtimeManager, shizukuBridge, oauthManager, themeManager);
         androidBridge.setActivity(this);
-        webViewHost = new WebViewHost(this, themeManager, oauthManager, androidBridge, this);
-        webViewHost.setListener(this);
-        com.agy.ui.webview.WebViewLifecycle.resumeTimers(webViewHost.getWebView());
-        com.agy.backup.BackupManager.getInstance(this).attachWebView(webViewHost.getWebView());
 
         rootLayout = new FrameLayout(this);
         rootLayout.setBackgroundColor(themeManager.getBackgroundColor());
         setContentView(rootLayout);
 
+        if (HostModePrefs.isCompanionHostMode(this)) {
+            mountHostDashboardView();
+        } else {
+            mountFullWebViewUi(true);
+        }
+
+        splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
+        CoreRuntimeState.uiInForeground = true;
+        notificationPermissionSynced = Build.VERSION.SDK_INT < 33
+                || checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                == PackageManager.PERMISSION_GRANTED;
+        requestStoragePermissions();
+        startCoreService();
+
+        if (hostDashboardView == null) {
+            handler.postDelayed(pollServer, 30);
+        }
+    }
+
+    private void mountFullWebViewUi(boolean installExitAnim) {
+        if (webViewHost != null) {
+            return;
+        }
+        webViewHost = new WebViewHost(this, themeManager, oauthManager, androidBridge, this);
+        webViewHost.setListener(this);
+        com.agy.ui.webview.WebViewLifecycle.resumeTimers(webViewHost.getWebView());
+        com.agy.backup.BackupManager.getInstance(this).attachWebView(webViewHost.getWebView());
         rootLayout.addView(webViewHost.getWebView(), ViewParams.full());
 
         splash = new SplashController(this, themeManager, rootLayout);
@@ -176,17 +208,90 @@ public class MainActivity extends Activity
         byomOverlay.attach();
         byomOverlay.bringPillToFront();
 
-        splash.installExitAnimation(this);
+        if (installExitAnim) {
+            splash.installExitAnimation(this);
+        }
+    }
 
-        splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
-        CoreRuntimeState.uiInForeground = true;
-        notificationPermissionSynced = Build.VERSION.SDK_INT < 33
-                || checkSelfPermission("android.permission.POST_NOTIFICATIONS")
-                == PackageManager.PERMISSION_GRANTED;
-        requestStoragePermissions();
-        startCoreService();
+    private void mountHostDashboardView() {
+        if (hostDashboardView != null) {
+            return;
+        }
+        hostDashboardView = new HostDashboardView(this, themeManager, oauthManager,
+                new HostDashboardView.Callbacks() {
+                    @Override
+                    public void onSwitchToFullUi() {
+                        exitCompanionHostMode();
+                    }
 
-        handler.postDelayed(pollServer, 30);
+                    @Override
+                    public void onRetryCore() {
+                        retryCore();
+                    }
+
+                    @Override
+                    public void onStopEngine() {
+                        com.agy.core.CoreServerService.requestStopAndExit(MainActivity.this);
+                    }
+                });
+        rootLayout.addView(hostDashboardView, ViewParams.full());
+        hostDashboardView.startPolling();
+    }
+
+    /**
+     * Unloads and destroys both WebViews (freeing Chromium renderer & GPU tile memory)
+     * and switches immediately to the native Companion Host Mode dashboard.
+     */
+    public void enterCompanionHostMode(String optionalHostname) {
+        handler.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            HostModePrefs.setCompanionHostMode(this, true, true, optionalHostname);
+            handler.removeCallbacks(pollServer);
+            appLoaded = false;
+            loadedGeneration = -1;
+
+            WebView wv = getWebView();
+            com.agy.backup.BackupManager.getInstance(this).detachWebView(wv);
+            if (byomOverlay != null) {
+                byomOverlay.destroy();
+                byomOverlay = null;
+            }
+            destroyWebViewQuietly(wv);
+            webViewHost = null;
+            if (splash != null) {
+                destroyWebViewQuietly(splash.view());
+                splash = null;
+            }
+            mountHostDashboardView();
+            com.agy.core.CoreServerService.refreshNotification();
+            com.agy.core.CoreServerService.notifyPowerStateChanged();
+            System.gc();
+        });
+    }
+
+    /** Restores the full WebView workbench UI and disconnects Companion Host Mode cleanly. */
+    public void exitCompanionHostMode() {
+        handler.post(() -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            HostModePrefs.setCompanionHostMode(this, false, true);
+            if (hostDashboardView != null) {
+                hostDashboardView.destroy();
+                rootLayout.removeView(hostDashboardView);
+                hostDashboardView = null;
+            }
+            appLoaded = false;
+            loadedGeneration = -1;
+            splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
+            mountFullWebViewUi(false);
+            com.agy.core.CoreServerService.refreshNotification();
+            com.agy.core.CoreServerService.notifyPowerStateChanged();
+            handler.removeCallbacks(pollServer);
+            handler.post(pollServer);
+        });
     }
 
     private void startCoreService() {
@@ -200,7 +305,9 @@ public class MainActivity extends Activity
 
     /** Keep the splash visible and replace it with a readable failure message. */
     public void showFatalError(String message) {
-        splash.showFatalError(message);
+        if (splash != null) {
+            splash.showFatalError(message);
+        }
     }
 
     /** Retry re-runs install + start: stop the service, then start it again. */
@@ -212,11 +319,13 @@ public class MainActivity extends Activity
                 || prevError.contains("manifest")
                 || prevError.contains("missing")
                 || prevError.contains("unpack"));
-        splash.clearFatal();
+        if (splash != null) {
+            splash.clearFatal();
+            splash.showLoading();
+        }
         appLoaded = false;
         loadedGeneration = -1;
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
-        splash.showLoading();
         CoreServiceLauncher.stop(this);
         if (forceRuntimeReextract) {
             new Thread(() -> {
@@ -252,8 +361,10 @@ public class MainActivity extends Activity
 
     /** Idempotent; called by AndroidBridge.onUiReady() on the main thread. */
     public void dismissSplash() {
-        Log.i(TAG, "dismissSplash: fading out splashView (280ms)");
-        splash.dismiss();
+        if (splash != null) {
+            Log.i(TAG, "dismissSplash: fading out splashView (280ms)");
+            splash.dismiss();
+        }
         if (byomOverlay != null) {
             byomOverlay.bringPillToFront();
         }
@@ -273,11 +384,15 @@ public class MainActivity extends Activity
 
     /** Prepares the splash and deadline before BackupManager stops and restarts CoreServerService. */
     public void prepareForCoreRestart() {
-        splash.clearFatal();
-        splash.showLoading();
+        if (splash != null) {
+            splash.clearFatal();
+            splash.showLoading();
+        }
         splashDeadline = System.currentTimeMillis() + 120_000L;
-        handler.removeCallbacks(pollServer);
-        handler.post(pollServer);
+        if (hostDashboardView == null) {
+            handler.removeCallbacks(pollServer);
+            handler.post(pollServer);
+        }
     }
 
     public boolean launchBackupExportPicker(String suggestedFilename) {
@@ -372,6 +487,10 @@ public class MainActivity extends Activity
             byomOverlay.destroy();
             byomOverlay = null;
         }
+        if (hostDashboardView != null) {
+            hostDashboardView.destroy();
+            hostDashboardView = null;
+        }
         super.onDestroy();
     }
 
@@ -413,6 +532,9 @@ public class MainActivity extends Activity
     @Override
     protected void onPause() {
         super.onPause();
+        if (hostDashboardView != null) {
+            hostDashboardView.stopPolling();
+        }
         if (webViewHost != null) {
             AppLifecycle.pauseTimers(webViewHost.getWebView());
         }
@@ -424,6 +546,9 @@ public class MainActivity extends Activity
         CoreRuntimeState.uiInForeground = false;
         com.agy.core.CoreServerService.notifyPowerStateChanged();
         handler.removeCallbacks(pollServer);
+        if (hostDashboardView != null) {
+            hostDashboardView.stopPolling();
+        }
         com.agy.theme.LauncherIconSwitcher.onAppBackgrounded(this);
         if (webViewHost != null) {
             AppLifecycle.pauseTimers(webViewHost.getWebView());
@@ -439,15 +564,21 @@ public class MainActivity extends Activity
             Log.i(TAG, "onResume: CoreServerService is stopped; restarting core cleanly");
             appLoaded = false;
             loadedGeneration = -1;
-            splash.clearFatal();
-            splash.showLoading();
+            if (splash != null) {
+                splash.clearFatal();
+                splash.showLoading();
+            }
             splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
             startCoreService();
         } else {
             com.agy.core.CoreServerService.notifyPowerStateChanged();
         }
-        handler.removeCallbacks(pollServer);
-        handler.post(pollServer);
+        if (hostDashboardView != null) {
+            hostDashboardView.startPolling();
+        } else {
+            handler.removeCallbacks(pollServer);
+            handler.post(pollServer);
+        }
         if (webViewHost != null) {
             AppLifecycle.resume(webViewHost.getWebView());
         }
@@ -501,6 +632,9 @@ public class MainActivity extends Activity
 
     private void refreshTheme() {
         ThemeRefresher.refresh(this, themeManager, rootLayout, splash, webViewHost);
+        if (hostDashboardView != null) {
+            hostDashboardView.refreshThemeAndLanguage();
+        }
         if (webViewHost != null && webViewHost.getWebView() != null) {
             String resolved = themeManager != null ? themeManager.getTheme() : "light";
             webViewHost.getWebView().evaluateJavascript(
@@ -520,37 +654,30 @@ public class MainActivity extends Activity
     }
 
     private void requestStoragePermissions() {
-        android.content.SharedPreferences prefs = getSharedPreferences(ONBOARDING_PREFS, MODE_PRIVATE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            if (!android.os.Environment.isExternalStorageManager()
-                    && !prefs.getBoolean(KEY_STORAGE_PROMPTED, false)) {
-                prefs.edit().putBoolean(KEY_STORAGE_PROMPTED, true).apply();
-                try {
+            try {
+                if (!android.os.Environment.isExternalStorageManager()) {
                     Intent intent = new Intent(
                             android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
                     intent.setData(Uri.parse("package:" + getPackageName()));
                     startActivity(intent);
-                } catch (Exception e) {
-                    try {
-                        startActivity(new Intent(
-                                android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                    } catch (Exception ignored) {
-                    }
                 }
-                return;
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(
+                            android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                } catch (Exception ignored) {
+                }
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if ((checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+            if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
                     != PackageManager.PERMISSION_GRANTED
                     || checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED)
-                    && !prefs.getBoolean(KEY_STORAGE_PROMPTED, false)) {
-                prefs.edit().putBoolean(KEY_STORAGE_PROMPTED, true).apply();
+                    != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{
                         android.Manifest.permission.READ_EXTERNAL_STORAGE,
                         android.Manifest.permission.WRITE_EXTERNAL_STORAGE
                 }, REQUEST_STORAGE);
-                return;
             }
         }
         requestBatteryOptimizationExemption();
