@@ -8,6 +8,13 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - 'NOTICE'
+  pull_request:
+    branches: [ main ]
+    paths-ignore:
+      - 'README.md'
+      - 'docs/**'
+      - 'LICENSE'
+      - 'NOTICE'
   workflow_dispatch:
 
 permissions:
