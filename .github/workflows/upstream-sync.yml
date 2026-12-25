@@ -1,0 +1,212 @@
+name: Upstream Update Watcher (PR + Issue Staging)
+
+on:
+  schedule:
+    # Daily check at 06:00 UTC (09:00 Kuwait / AST)
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch latest upstream release tags
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+
+          def get_latest(repo):
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/releases/latest",
+                  headers={"User-Agent": "antigravity-byok-watcher", "Accept": "application/vnd.github+json"},
+              )
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  data = json.loads(r.read().decode("utf-8"))
+              return data.get("tag_name", ""), data.get("html_url", ""), data.get("published_at", "")
+
+          y_tag, y_url, y_date = get_latest("Yhoanes/antigravity-android")
+          b_tag, b_url, b_date = get_latest("minhdevtry/agy-byom")
+          c_tag, c_url, c_date = get_latest("google-antigravity/antigravity-cli")
+
+          with open(".github/workflows/build.yml", "r", encoding="utf-8") as f:
+              wf = f.read()
+
+          m_y = re.search(r"Antigravity BYOK APK \(v([0-9][0-9A-Za-z._-]*),", wf)
+          cur_y = f"v{m_y.group(1)}" if m_y else ""
+          m_b = re.search(r"minhdevtry/agy-byom/releases/download/(v[0-9A-Za-z._-]+)/agy-byom-linux-arm64", wf)
+          cur_b = m_b.group(1) if m_b else ""
+
+          print(f"Yhoanes:  current={cur_y}  latest={y_tag} ({y_date})")
+          print(f"agy-byom: current={cur_b}  latest={b_tag} ({b_date})")
+          print(f"Google CLI (info only): latest={c_tag} ({c_date})")
+
+          out = os.environ["GITHUB_OUTPUT"]
+          with open(out, "a", encoding="utf-8") as g:
+              g.write(f"cur_yhoanes={cur_y}\n")
+              g.write(f"new_yhoanes={y_tag}\n")
+              g.write(f"url_yhoanes={y_url}\n")
+              g.write(f"date_yhoanes={y_date}\n")
+              g.write(f"yhoanes_updated={'true' if (y_tag and cur_y and y_tag != cur_y) else 'false'}\n")
+
+              g.write(f"cur_byom={cur_b}\n")
+              g.write(f"new_byom={b_tag}\n")
+              g.write(f"url_byom={b_url}\n")
+              g.write(f"date_byom={b_date}\n")
+              g.write(f"byom_updated={'true' if (b_tag and cur_b and b_tag != cur_b) else 'false'}\n")
+
+              g.write(f"cli_latest={c_tag}\n")
+              g.write(f"cli_url={c_url}\n")
+          PY
+
+      - name: Open staging PR for new agy-byom release
+        if: steps.upstream.outputs.byom_updated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CUR_BYOM: ${{ steps.upstream.outputs.cur_byom }}
+          NEW_BYOM: ${{ steps.upstream.outputs.new_byom }}
+          URL_BYOM: ${{ steps.upstream.outputs.url_byom }}
+        run: |
+          BRANCH="sync/agy-byom-${NEW_BYOM}"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            echo "Branch $BRANCH already exists; skipping duplicate PR."
+            exit 0
+          fi
+
+          SUMS_URL="https://github.com/minhdevtry/agy-byom/releases/download/${NEW_BYOM}/SHA256SUMS.txt"
+          NEW_SHA="$(curl -fsSL "$SUMS_URL" | awk '$2 ~ /agy-byom-linux-arm64$/ {print $1}' | head -n 1)"
+          if ! echo "$NEW_SHA" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "FAIL: Could not verify 64-char SHA-256 for agy-byom-linux-arm64 from $SUMS_URL"
+            exit 1
+          fi
+          echo "Verified new SHA-256: $NEW_SHA"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+
+          python3 - "$CUR_BYOM" "$NEW_BYOM" "$NEW_SHA" <<'PY'
+          import re, sys
+          cur_tag, new_tag, new_sha = sys.argv[1], sys.argv[2], sys.argv[3]
+          path = ".github/workflows/build.yml"
+          with open(path, "r", encoding="utf-8") as f:
+              text = f.read()
+
+          text2 = text.replace(
+              f"Download & verify pristine agy-byom-linux-arm64 {cur_tag}",
+              f"Download & verify pristine agy-byom-linux-arm64 {new_tag}",
+          ).replace(
+              f"minhdevtry/agy-byom/releases/download/{cur_tag}/agy-byom-linux-arm64",
+              f"minhdevtry/agy-byom/releases/download/{new_tag}/agy-byom-linux-arm64",
+          )
+          text2, n_sha = re.subn(
+              r'EXPECTED="[0-9a-f]{64}"',
+              f'EXPECTED="{new_sha}"',
+              text2,
+              count=1,
+          )
+          if n_sha != 1 or new_tag not in text2:
+              raise SystemExit(f"Patch sanity check failed (n_sha={n_sha})")
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(text2)
+          PY
+
+          git add .github/workflows/build.yml
+          git commit -m "chore(byom): bump agy-byom ${CUR_BYOM} -> ${NEW_BYOM}"
+          git push -u origin "$BRANCH"
+
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "Bump agy-byom ${CUR_BYOM} → ${NEW_BYOM}" \
+            --body "$(cat <<EOF
+          Automated staging PR (safe — \`main\` and latest release are untouched until you merge).
+
+          - **Current:** \`${CUR_BYOM}\`
+          - **New:** \`${NEW_BYOM}\` (${URL_BYOM})
+          - **Verified ARM64 SHA-256:** \`${NEW_SHA}\` (from \`SHA256SUMS.txt\`)
+
+          CI will automatically build the APK and verify signing, \`com.alam.antigravity\`, absence of \`REQUEST_INSTALL_PACKAGES\`, and rewritten \`INTERNAL_IPC\`. Merge only when checks are green ✅.
+          EOF
+          )"
+
+      - name: Open staging Issue for new Yhoanes release (with overlap check)
+        if: steps.upstream.outputs.yhoanes_updated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CUR_Y: ${{ steps.upstream.outputs.cur_yhoanes }}
+          NEW_Y: ${{ steps.upstream.outputs.new_yhoanes }}
+          URL_Y: ${{ steps.upstream.outputs.url_yhoanes }}
+          CLI_LATEST: ${{ steps.upstream.outputs.cli_latest }}
+          CLI_URL: ${{ steps.upstream.outputs.cli_url }}
+        run: |
+          TITLE="Upstream update available: Yhoanes/antigravity-android ${NEW_Y}"
+          EXISTING="$(gh issue list --state open --search "$TITLE" --json number --jq 'length')"
+          if [ "${EXISTING:-0}" -gt 0 ]; then
+            echo "Issue for ${NEW_Y} already open; skipping duplicate."
+            exit 0
+          fi
+
+          OVERLAP_MD="_Could not compute file overlap (shallow fetch failed)._"
+          if git remote add upstream https://github.com/Yhoanes/antigravity-android.git 2>/dev/null || true; then
+            if git fetch --depth 1 upstream "refs/tags/${CUR_Y}:refs/tags/upstream-cur" "refs/tags/${NEW_Y}:refs/tags/upstream-new" 2>/dev/null; then
+              CHANGED="$(git diff --name-only refs/tags/upstream-cur refs/tags/upstream-new || true)"
+              TRACKED="app/src/main/AndroidManifest.xml
+          app/src/main/java/com/agy/core/CoreLauncher.java
+          app/src/main/java/com/agy/core/CoreEnvironment.java
+          app/src/main/java/com/agy/core/CoreServerService.java
+          app/src/main/java/com/agy/runtime/RuntimeManager.java
+          app/src/main/java/com/agy/ui/MainActivity.java
+          app/src/main/java/com/agy/update/AppUpdateManager.java
+          app/src/main/java/com/agy/storage/AgyDocumentsProvider.java
+          app/src/main/java/com/agy/core/EngineConfigJson.java
+          build/phases/00-dev.sh
+          config/app.env
+          core/tools/xdg-open"
+              HITS=""
+              for f in $TRACKED; do
+                if echo "$CHANGED" | grep -qx "$f"; then
+                  HITS="${HITS}- \`${f}\`\n"
+                fi
+              done
+              if [ -n "$HITS" ]; then
+                OVERLAP_MD="$(printf "%b" "$HITS")"
+              else
+                OVERLAP_MD="No direct overlap with the 12 core BYOK integration files."
+              fi
+            fi
+          fi
+
+          BODY="$(cat <<EOF
+          A new release of **Yhoanes/antigravity-android** is out. \`main\` was **not** auto-merged so broken patches/conflicts never publish a bad APK.
+
+          - **Current base in this fork:** \`${CUR_Y}\`
+          - **New upstream tag:** \`${NEW_Y}\` (${URL_Y})
+          - **Compare:** https://github.com/Yhoanes/antigravity-android/compare/${CUR_Y}...${NEW_Y}
+          - **Google Antigravity CLI (info only):** \`${CLI_LATEST}\` (${CLI_URL})
+
+          ### Overlapping BYOK / Hardening Files to Review
+          ${OVERLAP_MD}
+
+          ### Safe Upgrade Checklist
+          - [ ] Create a staging branch (e.g. \`upgrade/${NEW_Y}\`) and keep \`main\` clean
+          - [ ] Re-apply BYOK overlay (\`ByomGatewaySupervisor.java\`, \`ByomStudioOverlay.java\`, \`GOOGLE_API_KEY=agy-byom-local\`, DNS + TLS CA bundle)
+          - [ ] Keep \`com.alam.antigravity\`, port \`45158\`, PR #1 \`AntigravityProjects\` + storage re-check, and disabled \`AppUpdateManager\`
+          - [ ] Verify \`build/phases/00-dev.sh\` (\`GEN_XML\`, \`BYOK_VERSION_CODE\`, \`BYOK_VERSION_NAME\`) and hardened \`AndroidManifest.xml\`
+          - [ ] Open PR to \`main\` → wait for green build & security checks → merge to publish signed release
+          EOF
+          )"
+
+          gh issue create --title "$TITLE" --body "$BODY"
