@@ -19,13 +19,6 @@ import java.io.File;
 public final class AppUpdateManager {
 
     public static final String STATE_IDLE = "idle";
-    public static final String STATE_CHECKING = "checking for updates";
-    public static final String STATE_AVAILABLE = "available for download";
-    public static final String STATE_DOWNLOADING = "downloading";
-    public static final String STATE_READY = "ready";
-
-    public static final String EXTRA_OTA_NONCE = "com.agy.extra.OTA_NONCE";
-    public static final String OTA_INTENT_NONCE = java.util.UUID.randomUUID().toString();
 
     private static volatile AppUpdateManager instance;
 
@@ -46,18 +39,6 @@ public final class AppUpdateManager {
             }
         }
         return instance;
-    }
-
-    public static File getOtaDir(Context context) {
-        File dir = new File(context.getCacheDir(), "ota_updates");
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
-        return dir;
-    }
-
-    public static File getStagedApkFile(Context context) {
-        return new File(getOtaDir(context), "update.apk");
     }
 
     public void attachWebView(WebView webView) {
@@ -95,7 +76,7 @@ public final class AppUpdateManager {
             }
         } catch (Throwable ignored) {
         }
-        return "2.43.3";
+        return "2.43.4";
     }
 
     public static String normalizeVersion(String raw) {

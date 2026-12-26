@@ -13,9 +13,11 @@ import android.webkit.WebView;
 import android.widget.Toast;
 
 import com.agy.bridge.EngineBridge;
+import com.agy.core.ByomGatewaySupervisor;
 import com.agy.core.CoreReadyProbe;
 import com.agy.core.CoreRuntimeState;
 import com.agy.core.CoreServiceLauncher;
+import com.agy.runtime.RuntimeConfig;
 import com.agy.runtime.RuntimeManager;
 import com.agy.ui.MainActivity;
 import com.agy.update.AppUpdateManager;
@@ -159,7 +161,6 @@ public final class BackupManager {
         Thread t = new Thread(() -> {
             try {
                 File filesDir = appContext.getFilesDir();
-                String preservedLocalUuid = readLocalInstallationUuid(filesDir);
                 List<ExportItem> cList = collectExportItems(filesDir, true, false, false);
                 List<ExportItem> sList = collectExportItems(filesDir, false, true, false);
                 List<ExportItem> pList = collectExportItems(filesDir, false, false, true);
@@ -483,16 +484,16 @@ public final class BackupManager {
                     }
                     StringBuilder msg = new StringBuilder();
                     msg.append(com.agy.i18n.AppLanguageManager.tr(
-                            targetAct, "Created: ", "Creado: ", "تاريخ الإنشاء: ", "创建时间：", "建立時間：", "Создано: "))
+                            targetAct, "Created: ", "Creado: ", "تاريخ الإنشاء: ", "创建时间：", "建立時間：", "Создано: ", "Criado em: "))
                             .append(validated.createdAt);
                     if (!validated.appVersion.isEmpty()) {
                         msg.append(" (v").append(validated.appVersion).append(")");
                     }
                     msg.append("\n").append(com.agy.i18n.AppLanguageManager.tr(
-                            targetAct, "Contents: ", "Contenido: ", "المحتويات: ", "包含内容：", "包含內容：", "Содержимое: "))
+                            targetAct, "Contents: ", "Contenido: ", "المحتويات: ", "包含内容：", "包含內容：", "Содержимое: ", "Conteúdo: "))
                             .append(validated.describeScopes(targetAct));
                     msg.append("\n").append(com.agy.i18n.AppLanguageManager.tr(
-                            targetAct, "Files: ", "Archivos: ", "الملفات: ", "文件数：", "檔案數：", "Файлы: "))
+                            targetAct, "Files: ", "Archivos: ", "الملفات: ", "文件数：", "檔案數：", "Файлы: ", "Arquivos: "))
                             .append(validated.entryCount)
                             .append(" (").append(formatBytes(validated.uncompressedBytes)).append(")");
                     msg.append("\n\n").append(com.agy.i18n.AppLanguageManager.tr(
@@ -502,7 +503,8 @@ public final class BackupManager {
                             "سيتوقف المحرك المحلي مؤقتًا لبضع ثوانٍ لتحديث قواعد بيانات SQLite بأمان وإعادة التحميل. سيبقى تسجيل دخولك الحالي إلى Google ومفاتيحك الخاصة سليمة.",
                             "本地引擎将暂停数秒以安全更新 SQLite 数据库并重新加载。您当前的 Google 登录状态与私钥将保持完好。",
                             "本機引擎將暫停數秒以安全更新 SQLite 資料庫並重新載入。您目前的 Google 登入狀態與私鑰將保持完好。",
-                            "Локальный движок приостановится на несколько секунд, чтобы безопасно обновить базы SQLite и перезагрузиться. Ваш вход в Google и закрытые ключи останутся нетронутыми."));
+                            "Локальный движок приостановится на несколько секунд, чтобы безопасно обновить базы SQLite и перезагрузиться. Ваш вход в Google и закрытые ключи останутся нетронутыми.",
+                            "O motor local será pausado por alguns segundos para atualizar com segurança os bancos de dados SQLite e recarregar. Seu login atual do Google e suas chaves privadas permanecerão intactos."));
 
                     new AlertDialog.Builder(targetAct)
                             .setTitle(com.agy.i18n.AppLanguageManager.tr(
@@ -512,10 +514,11 @@ public final class BackupManager {
                                     "هل تريد استعادة النسخة الاحتياطية لـ Antigravity؟",
                                     "恢复 Antigravity 备份？",
                                     "還原 Antigravity 備份？",
-                                    "Восстановить резервную копию Antigravity?"))
+                                    "Восстановить резервную копию Antigravity?",
+                                    "Restaurar backup do Antigravity?"))
                             .setMessage(msg.toString())
                             .setNegativeButton(com.agy.i18n.AppLanguageManager.tr(
-                                    targetAct, "Cancel", "Cancelar", "إلغاء", "取消", "取消", "Отмена"), (d, w) -> {
+                                    targetAct, "Cancel", "Cancelar", "إلغاء", "取消", "取消", "Отмена", "Cancelar"), (d, w) -> {
                                 updateState(STATE_IDLE, "", 0);
                             })
                             .setOnCancelListener(d -> {
@@ -528,7 +531,8 @@ public final class BackupManager {
                                     "استعادة وإعادة تحميل",
                                     "恢复并重新加载",
                                     "還原並重新載入",
-                                    "Восстановить и перезагрузить"), (d, w) -> {
+                                    "Восстановить и перезагрузить",
+                                    "Restaurar e recarregar"), (d, w) -> {
                                 MainActivity liveAct = MainActivity.activeActivity != null
                                         ? MainActivity.activeActivity : targetAct;
                                 executeValidatedRestore(liveAct, uri, validated);
@@ -571,8 +575,10 @@ public final class BackupManager {
                 File filesDir = appContext.getFilesDir();
                 String preservedLocalUuid = readLocalInstallationUuid(filesDir);
 
-                // 1. Cleanly stop CoreServerService so language_server closes SQLite WAL descriptors
-                int port = CoreRuntimeState.httpsPort > 0 ? CoreRuntimeState.httpsPort : 45157;
+                // 1. Cleanly stop CoreServerService & BYOM gateway so SQLite WAL descriptors close
+                int port = CoreRuntimeState.httpsPort > 0
+                        ? CoreRuntimeState.httpsPort
+                        : RuntimeConfig.httpsPort(appContext);
                 CoreServiceLauncher.stop(appContext);
                 serviceStopped = true;
                 long stopDeadline = System.currentTimeMillis() + 5000L;
@@ -585,6 +591,10 @@ public final class BackupManager {
                     } catch (InterruptedException ignored) {
                         break;
                     }
+                }
+                if (!ByomGatewaySupervisor.waitForPortClosed(2500L)) {
+                    ByomGatewaySupervisor.forceKillOrphans();
+                    ByomGatewaySupervisor.waitForPortClosed(1500L);
                 }
                 try {
                     Thread.sleep(350L);
@@ -893,6 +903,7 @@ public final class BackupManager {
             addTreeOrFile(filesDir, ".gemini/config/.migrated", out, seen);
             addTreeOrFile(filesDir, ".gemini/antigravity-app/antigravity_state.pbtxt", out, seen);
             addTreeOrFile(filesDir, ".gemini/antigravity-app/jetski_state.pbtxt", out, seen);
+            addTreeOrFile(filesDir, ".gemini/antigravity-app/settings.json", out, seen);
             addTreeOrFile(filesDir, "workspace", out, seen);
         }
 
@@ -968,6 +979,8 @@ public final class BackupManager {
                 || lower.equals(".gemini/antigravity-ide/installation_id")
                 || lower.startsWith(".config/antigravity/")
                 || lower.equals(".config/antigravity")
+                || lower.startsWith(".config/agy-byom/")
+                || lower.equals(".config/agy-byom")
                 || lower.startsWith(".gemini/antigravity/plugin_data")
                 || lower.startsWith(".gemini/antigravity-app/plugin_data")
                 || lower.startsWith(".keys/")
@@ -1179,7 +1192,8 @@ public final class BackupManager {
                         "المحادثات والمخرجات",
                         "对话与产物",
                         "對話與產物",
-                        "Диалоги и артефакты"));
+                        "Диалоги и артефакты",
+                        "Conversas e artefatos"));
             }
             if (hasSkillsPlugins) {
                 parts.add(com.agy.i18n.AppLanguageManager.tr(
@@ -1189,7 +1203,8 @@ public final class BackupManager {
                         "المهارات والإضافات",
                         "技能与插件",
                         "技能與外掛",
-                        "Навыки и плагины"));
+                        "Навыки и плагины",
+                        "Habilidades e plugins"));
             }
             if (hasProjects) {
                 parts.add(com.agy.i18n.AppLanguageManager.tr(
@@ -1199,13 +1214,14 @@ public final class BackupManager {
                         "المشاريع والإعدادات",
                         "项目与设置",
                         "專案與設定",
-                        "Проекты и настройки"));
+                        "Проекты и настройки",
+                        "Projetos e configurações"));
             }
             if (parts.isEmpty()) {
                 return com.agy.i18n.AppLanguageManager.tr(
-                        ctx, "User data", "Datos de usuario", "بيانات المستخدم", "用户数据", "使用者資料", "Данные пользователя");
+                        ctx, "User data", "Datos de usuario", "بيانات المستخدم", "用户数据", "使用者資料", "Данные пользователя", "Dados do usuário");
             }
-            String sep = com.agy.i18n.AppLanguageManager.tr(ctx, ", ", ", ", "، ", "、", "、", ", ");
+            String sep = com.agy.i18n.AppLanguageManager.tr(ctx, ", ", ", ", "، ", "、", "、", ", ", ", ");
             return String.join(sep, parts);
         }
     }

@@ -1,4 +1,4 @@
-name: Build & Release Antigravity BYOK APK (v2.43.3 + agy-byom)
+name: Build & Release Antigravity BYOK APK (agy-byom)
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - 'NOTICE'
+      - '.github/workflows/**'
   pull_request:
     branches: [ main ]
     paths-ignore:
@@ -17,16 +18,38 @@ on:
       - 'NOTICE'
   workflow_dispatch:
 
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.signing.outputs.mode }}
+      apk_name: ${{ steps.signing.outputs.apk_name }}
+      core_version: ${{ steps.meta.outputs.core_version }}
+      byom_version: ${{ steps.meta.outputs.byom_version }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Read app & BYOM versions from config/app.env
+        id: meta
+        run: |
+          CORE_VERSION="$(grep -E '^CORE_VERSION=' config/app.env | head -n 1 | cut -d= -f2 | tr -d '[:space:]')"
+          if [ -z "$CORE_VERSION" ]; then
+            echo "FAIL: CORE_VERSION missing in config/app.env"
+            exit 1
+          fi
+          BYOM_VERSION="v1.5.13"
+          echo "core_version=$CORE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "byom_version=$BYOM_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved CORE_VERSION=$CORE_VERSION BYOM_VERSION=$BYOM_VERSION"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -63,6 +86,7 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          CORE_VERSION: ${{ steps.meta.outputs.core_version }}
         run: |
           if [ -n "$RELEASE_KEYSTORE_B64" ]; then
             echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
@@ -75,45 +99,78 @@ jobs:
             chmod 600 "$RUNNER_TEMP/signing.env"
             echo "SIGNING_ENV=$RUNNER_TEMP/signing.env" >> "$GITHUB_ENV"
             echo "mode=release" >> "$GITHUB_OUTPUT"
-            echo "apk_name=Antigravity-BYOK-v2.43.3-r${{ github.run_number }}.apk" >> "$GITHUB_OUTPUT"
+            echo "apk_name=Antigravity-BYOK-v${CORE_VERSION}-r${{ github.run_number }}.apk" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::RELEASE_KEYSTORE_B64 not set; building unsigned/debug APK (release publish will be skipped)."
             echo "mode=debug" >> "$GITHUB_OUTPUT"
-            echo "apk_name=Antigravity-BYOK-v2.43.3-r${{ github.run_number }}-debug.apk" >> "$GITHUB_OUTPUT"
+            echo "apk_name=Antigravity-BYOK-v${CORE_VERSION}-r${{ github.run_number }}-debug.apk" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Verify xdg-open targets com.alam.antigravity
+        run: |
+          grep -q -- '-p com\.alam\.antigravity' core/tools/xdg-open || {
+            echo "FAIL: core/tools/xdg-open does not target com.alam.antigravity"
+            exit 1
+          }
+          echo "xdg-open target ok"
 
       - name: Make scripts executable
         run: |
           chmod +x build.sh web/build.sh
           chmod +x build/lib/*.sh build/phases/*.sh 2>/dev/null || true
 
-      - name: Build Antigravity BYOK APK (v2.43.3, com.alam.antigravity, port 45158, updater disabled)
+      - name: Build Antigravity BYOK APK (com.alam.antigravity, port 45158, updater disabled)
+        env:
+          CORE_VERSION: ${{ steps.meta.outputs.core_version }}
         run: |
           export BYOK_VERSION_CODE=$((63 + ${{ github.run_number }}))
-          export BYOK_VERSION_NAME="2.43.3-byok-r${{ github.run_number }}"
+          export BYOK_VERSION_NAME="${CORE_VERSION}-byok-r${{ github.run_number }}"
           echo "Building com.alam.antigravity versionCode=$BYOK_VERSION_CODE versionName=$BYOK_VERSION_NAME"
           bash build.sh --dev
           ls -lh dist/
           cp dist/antigravity-dev.apk "${{ steps.signing.outputs.apk_name }}"
 
-      - name: Verify APK Signing Certificate, Package & Hardened Permissions
+      - name: Verify APK Signing Certificate, Package & Hardened Manifest
+        env:
+          SIGN_MODE: ${{ steps.signing.outputs.mode }}
+          APK_NAME: ${{ steps.signing.outputs.apk_name }}
+          EXPECTED_CERT_SHA256: "0a0673dd1d7ddacccbb0c2110370f78721dcc3b4fa259830eeeabdf9e9263111"
         run: |
-          apksigner verify --print-certs "${{ steps.signing.outputs.apk_name }}"
-          BADGING="$(aapt dump badging "${{ steps.signing.outputs.apk_name }}")"
+          CERT_OUT="$(apksigner verify --print-certs "$APK_NAME")"
+          echo "$CERT_OUT"
+          if [ "$SIGN_MODE" = "release" ]; then
+            if ! echo "$CERT_OUT" | grep -iq "$EXPECTED_CERT_SHA256"; then
+              echo "FAIL: Unexpected signing certificate SHA-256! Expected $EXPECTED_CERT_SHA256"
+              exit 1
+            fi
+            echo "Release signing cert SHA-256 verified!"
+          fi
+
+          BADGING="$(aapt dump badging "$APK_NAME")"
           echo "$BADGING" | head -n 10
           echo "$BADGING" | grep -q "package: name='com.alam.antigravity'"
-          PERMS="$(aapt dump permissions "${{ steps.signing.outputs.apk_name }}")"
+
+          PERMS="$(aapt dump permissions "$APK_NAME")"
           echo "$PERMS"
-          if echo "$PERMS" | grep -q "REQUEST_INSTALL_PACKAGES"; then
-            echo "FAIL: REQUEST_INSTALL_PACKAGES still present!"
-            exit 1
-          fi
-          if echo "$PERMS" | grep -q "com.agy.permission.INTERNAL_IPC"; then
-            echo "FAIL: com.agy.permission.INTERNAL_IPC was not rewritten to com.alam.antigravity!"
-            exit 1
-          fi
+          for forbidden in "REQUEST_INSTALL_PACKAGES" "com.agy.permission.INTERNAL_IPC" "RECEIVE_BOOT_COMPLETED"; do
+            if echo "$PERMS" | grep -q "$forbidden"; then
+              echo "FAIL: Forbidden permission still present: $forbidden"
+              exit 1
+            fi
+          done
           echo "$PERMS" | grep -q "com.alam.antigravity.permission.INTERNAL_IPC"
-          sha256sum "${{ steps.signing.outputs.apk_name }}"
+
+          XMLTREE="$(aapt dump xmltree "$APK_NAME" AndroidManifest.xml)"
+          if echo "$XMLTREE" | grep -Eq 'android:debuggable\(0x[0-9a-f]+\)=\(type 0x12\)0xffffffff'; then
+            echo "FAIL: APK is debuggable!"
+            exit 1
+          fi
+          if ! echo "$XMLTREE" | grep -Eq 'android:usesCleartextTraffic\(0x[0-9a-f]+\)=\(type 0x12\)0x0'; then
+            echo "FAIL: usesCleartextTraffic is not explicitly false!"
+            exit 1
+          fi
+          echo "Manifest hardening verified (debuggable=false, usesCleartextTraffic=false, permissions clean)"
+          sha256sum "$APK_NAME"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -123,7 +180,7 @@ jobs:
 
   release:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.build.outputs.mode == 'release'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -136,14 +193,14 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.43.3-byok-r${{ github.run_number }}
-          name: Antigravity BYOK v2.43.3 (r${{ github.run_number }})
+          tag_name: v${{ needs.build.outputs.core_version }}-byok-r${{ github.run_number }}
+          name: Antigravity BYOK v${{ needs.build.outputs.core_version }} (r${{ github.run_number }})
           body: |
-            Personal / Non-Commercial BYOK build of **Antigravity for Android v2.43.3** (`com.alam.antigravity`, port `45158`, runs side-by-side with `com.agy`) with embedded **`agy-byom v1.5.13`** (`linux-arm64`, `127.0.0.1:24181`).
+            Personal / Non-Commercial BYOK build of **Antigravity for Android v${{ needs.build.outputs.core_version }}** (`com.alam.antigravity`, port `45158`, runs side-by-side with `com.agy`) with embedded **`agy-byom ${{ needs.build.outputs.byom_version }}`** (`linux-arm64`, `127.0.0.1:24181`).
 
-            - **Upgraded to `Yhoanes/antigravity-android v2.43.3`:** Includes official **v2.43.0** core & Enhanced File Viewer (CSV/TSV tables, HTML/SVG Preview, file tree filter bar, word-wrap), custom `/theme` plugins, Android 10/11 `0 px` conversation collapse & GPU tile exhaustion fixes, APK ZipFile unpacker fix, timezone (`TZ`) sync, **Companion Host Mode** (zero-WebView Direct WebRTC), and `v2.43.3` security hardening (unified OAuth/secret SAF exclusions + signature-level `INTERNAL_IPC`).
-            - **Shared Project Folder Fix:** Preserves PR #1 (`AntigravityProjects` shared storage `workspaceRoot` in `EngineConfigJson.java` when Android storage access is granted) AND re-checks `MANAGE_EXTERNAL_STORAGE` (All files access) on every fresh launch if still missing so project folders under `/storage/emulated/0/` stay visible.
-            - **BYOK (`r${{ github.run_number }}`):** Package ID `com.alam.antigravity` (updates cleanly in-place over `r8` with the same permanent release key), **in-app auto-updater disabled** (`REQUEST_INSTALL_PACKAGES` & `UpdateApkProvider` removed), `usesCleartextTraffic="false"`, `GOOGLE_API_KEY=agy-byom-local`, Android Go DNS patch (`etc//resolv.conf`), combined CA TLS bundle for voice dictation, and draggable **`BYOK`** pill.
+            - **Upstream Base:** `Yhoanes/antigravity-android v${{ needs.build.outputs.core_version }}` + `minhdevtry/agy-byom ${{ needs.build.outputs.byom_version }}`.
+            - **Shared Project Folder:** Preserves PR #1 (`AntigravityProjects` shared storage `workspaceRoot` in `EngineConfigJson.java`) with a clean per-launch All Files Access dialog rationale.
+            - **Hardened BYOK Build (`r${{ github.run_number }}`):** Package `com.alam.antigravity` (updates cleanly in-place with the permanent release keystore), **in-app auto-updater disabled** (`REQUEST_INSTALL_PACKAGES` & `UpdateApkProvider` removed), `usesCleartextTraffic="false"`, `debuggable="false"`, `GOOGLE_API_KEY=agy-byom-local`, Android Go DNS patch (`etc//resolv.conf`), combined CA TLS bundle with background refresh, single `useByom` snapshot, `/healthz` watchdog & orphan reaper, secret-redacted rotated logs, and draggable **`BYOK`** pill.
             - Tap the floating **`BYOK`** pill inside Antigravity to open **BYOM Studio** (34+ providers), then tap **`↻ Sync & Reload`**.
 
             **Attribution (Mandatory BY-NC / Apache 2.0):**

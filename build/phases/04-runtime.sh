@@ -17,15 +17,20 @@ mapfile -d '' _RISH_CLS < <(find "$_RISH_TMP" -name '*.class' -print0)
 java -cp "$R8_JAR" com.android.tools.r8.D8 \
     --output "$_RISH_TMP" --lib "$ANDROID_JAR" --min-api "$MIN_API" "${_RISH_CLS[@]}"
 [ -f "$_RISH_TMP/classes.dex" ] || die "failed to compile rish_agy.dex"
-cp -f "$_RISH_TMP/classes.dex" "$TOOLS_SRC_DIR/rish_agy.dex"
+cp -f "$_RISH_TMP/classes.dex" "$RT/bin/rish_agy.dex"
 rm -rf "$_RISH_TMP"
 
 # tools/: skip start-antigravity (Termux-only launcher, hardcodes
-# /data/data/com.termux/files/usr/bin/bash; unused by Java and bus).
+# /data/data/com.termux/files/usr/bin/bash; unused by Java and bus) and
+# stale checked-in rish_agy.dex (freshly built directly into $RT/bin/ above).
 for tool in "$TOOLS_SRC_DIR"/*; do
     case "$(basename "$tool")" in
         start-antigravity)
             log "  skipping tools/start-antigravity (Termux-only, unused)"
+            continue
+            ;;
+        rish_agy.dex)
+            log "  skipping tracked tools/rish_agy.dex (using freshly compiled dex)"
             continue
             ;;
     esac

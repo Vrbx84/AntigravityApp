@@ -20,11 +20,13 @@ public final class CoreLauncher {
         runtime.installEnvInBackground();
         // Start embedded agy-byom loopback gateway (127.0.0.1:24181) before core
         // boots so custom BYOK providers populate the native model picker.
-        ByomGatewaySupervisor.ensureStarted(runtime, filesDir);
-        ProcessBuilder pb = new ProcessBuilder(runtime.coreCommand());
+        // Snapshot the result once so CLI flags and env vars never diverge if the
+        // gateway flickers between calls.
+        boolean useByom = ByomGatewaySupervisor.ensureStarted(runtime, filesDir);
+        ProcessBuilder pb = new ProcessBuilder(runtime.coreCommand(useByom));
         pb.directory(filesDir);
         pb.redirectErrorStream(true);
-        runtime.applyEnvironment(pb);
+        runtime.applyEnvironment(pb, useByom);
         return pb.start();
     }
 }

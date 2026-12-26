@@ -12,6 +12,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
+import android.util.Base64InputStream;
 import android.util.Log;
 import android.webkit.CookieManager;
 import android.webkit.URLUtil;
@@ -20,12 +21,21 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
+
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 
 /**
  * Handles file downloads initiated from the WebView with safe escaping, path containment,
@@ -288,12 +298,9 @@ public final class FileDownloader {
             @Override
             public void run() {
                 try {
-                    String base64 = dataUrlOrBase64;
-                    int comma = base64.indexOf(',');
-                    if (comma >= 0) {
-                        base64 = base64.substring(comma + 1);
-                    }
-                    byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                    int comma = dataUrlOrBase64.indexOf(',');
+                    String base64 = comma >= 0 ? dataUrlOrBase64.substring(comma + 1) : dataUrlOrBase64;
+                    byte[] rawAscii = base64.getBytes(StandardCharsets.US_ASCII);
 
                     File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
                     if (!downloadsDir.exists()) {
@@ -307,8 +314,14 @@ public final class FileDownloader {
                         throw new SecurityException("Invalid download target path");
                     }
 
-                    try (FileOutputStream fos = new FileOutputStream(target)) {
-                        fos.write(bytes);
+                    try (Base64InputStream b64In = new Base64InputStream(
+                                 new ByteArrayInputStream(rawAscii), Base64.DEFAULT);
+                         FileOutputStream fos = new FileOutputStream(target)) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = b64In.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                        }
                         fos.flush();
                     }
 
@@ -333,6 +346,14 @@ public final class FileDownloader {
                 try {
                     URL u = new URL(fileUrl);
                     conn = (HttpURLConnection) u.openConnection();
+                    int enginePort = com.agy.core.CoreRuntimeState.httpsPort;
+                    if (conn instanceof HttpsURLConnection
+                            && "https".equalsIgnoreCase(u.getProtocol())
+                            && com.agy.util.LoopbackHost.isLoopback(u.getHost())
+                            && enginePort > 0
+                            && u.getPort() == enginePort) {
+                        applyLoopbackSslTrust((HttpsURLConnection) conn);
+                    }
                     conn.setConnectTimeout(15000);
                     conn.setReadTimeout(30000);
                     conn.setRequestProperty("User-Agent", "Mozilla/5.0 Antigravity");
@@ -390,6 +411,33 @@ public final class FileDownloader {
                 }
             }
         }).start();
+    }
+
+    private static void applyLoopbackSslTrust(HttpsURLConnection conn) {
+        try {
+            TrustManager[] trustLoopback = new TrustManager[]{
+                    new X509TrustManager() {
+                        @Override
+                        public void checkClientTrusted(X509Certificate[] chain, String authType) {
+                        }
+
+                        @Override
+                        public void checkServerTrusted(X509Certificate[] chain, String authType) {
+                        }
+
+                        @Override
+                        public X509Certificate[] getAcceptedIssuers() {
+                            return new X509Certificate[0];
+                        }
+                    }
+            };
+            SSLContext sc = SSLContext.getInstance("TLS");
+            sc.init(null, trustLoopback, new SecureRandom());
+            conn.setSSLSocketFactory(sc.getSocketFactory());
+            conn.setHostnameVerifier((hostname, session) -> com.agy.util.LoopbackHost.isLoopback(hostname));
+        } catch (Throwable t) {
+            Log.w(TAG, "applyLoopbackSslTrust failed: " + t.getMessage());
+        }
     }
 
     private static File getUniqueFile(File file) {

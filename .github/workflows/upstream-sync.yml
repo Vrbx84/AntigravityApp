@@ -41,11 +41,13 @@ jobs:
           b_tag, b_url, b_date = get_latest("minhdevtry/agy-byom")
           c_tag, c_url, c_date = get_latest("google-antigravity/antigravity-cli")
 
+          with open("config/app.env", "r", encoding="utf-8") as f:
+              app_env = f.read()
+          m_y = re.search(r"^CORE_VERSION=([0-9][0-9A-Za-z._-]*)\s*$", app_env, re.MULTILINE)
+          cur_y = f"v{m_y.group(1)}" if m_y else ""
+
           with open(".github/workflows/build.yml", "r", encoding="utf-8") as f:
               wf = f.read()
-
-          m_y = re.search(r"Antigravity BYOK APK \(v([0-9][0-9A-Za-z._-]*),", wf)
-          cur_y = f"v{m_y.group(1)}" if m_y else ""
           m_b = re.search(r"minhdevtry/agy-byom/releases/download/(v[0-9A-Za-z._-]+)/agy-byom-linux-arm64", wf)
           cur_b = m_b.group(1) if m_b else ""
 
@@ -105,6 +107,9 @@ jobs:
               text = f.read()
 
           text2 = text.replace(
+              f'BYOM_VERSION="{cur_tag}"',
+              f'BYOM_VERSION="{new_tag}"',
+          ).replace(
               f"Download & verify pristine agy-byom-linux-arm64 {cur_tag}",
               f"Download & verify pristine agy-byom-linux-arm64 {new_tag}",
           ).replace(
@@ -138,7 +143,7 @@ jobs:
           - **New:** \`${NEW_BYOM}\` (${URL_BYOM})
           - **Verified ARM64 SHA-256:** \`${NEW_SHA}\` (from \`SHA256SUMS.txt\`)
 
-          CI will automatically build the APK and verify signing, \`com.alam.antigravity\`, absence of \`REQUEST_INSTALL_PACKAGES\`, and rewritten \`INTERNAL_IPC\`. Merge only when checks are green ✅.
+          CI will automatically build the APK and verify signing cert SHA-256, \`com.alam.antigravity\`, absence of \`REQUEST_INSTALL_PACKAGES\` / \`RECEIVE_BOOT_COMPLETED\`, \`debuggable=false\`, \`usesCleartextTraffic=false\`, and rewritten \`INTERNAL_IPC\`. Merge only when checks are green.
           EOF
           )"
 
@@ -153,9 +158,9 @@ jobs:
           CLI_URL: ${{ steps.upstream.outputs.cli_url }}
         run: |
           TITLE="Upstream update available: Yhoanes/antigravity-android ${NEW_Y}"
-          EXISTING="$(gh issue list --state open --search "$TITLE" --json number --jq 'length')"
-          if [ "${EXISTING:-0}" -gt 0 ]; then
-            echo "Issue for ${NEW_Y} already open; skipping duplicate."
+          EXISTS="$(gh issue list --state all --limit 100 --json title | python3 -c 'import json,sys; t=sys.argv[1]; print("1" if any(i.get("title")==t for i in json.load(sys.stdin)) else "0")' "$TITLE")"
+          if [ "$EXISTS" = "1" ]; then
+            echo "Issue '$TITLE' already exists (open or closed); skipping duplicate."
             exit 0
           fi
 
@@ -170,8 +175,8 @@ jobs:
           app/src/main/java/com/agy/runtime/RuntimeManager.java
           app/src/main/java/com/agy/ui/MainActivity.java
           app/src/main/java/com/agy/update/AppUpdateManager.java
-          app/src/main/java/com/agy/storage/AgyDocumentsProvider.java
-          app/src/main/java/com/agy/core/EngineConfigJson.java
+          app/src/main/java/com/agy/provider/AgyDocumentsProvider.java
+          app/src/main/java/com/agy/bridge/EngineConfigJson.java
           build/phases/00-dev.sh
           config/app.env
           core/tools/xdg-open"
@@ -203,7 +208,7 @@ jobs:
           ### Safe Upgrade Checklist
           - [ ] Create a staging branch (e.g. \`upgrade/${NEW_Y}\`) and keep \`main\` clean
           - [ ] Re-apply BYOK overlay (\`ByomGatewaySupervisor.java\`, \`ByomStudioOverlay.java\`, \`GOOGLE_API_KEY=agy-byom-local\`, DNS + TLS CA bundle)
-          - [ ] Keep \`com.alam.antigravity\`, port \`45158\`, PR #1 \`AntigravityProjects\` + storage re-check, and disabled \`AppUpdateManager\`
+          - [ ] Keep \`com.alam.antigravity\`, port \`45158\`, PR #1 \`AntigravityProjects\` + storage dialog, and disabled \`AppUpdateManager\`
           - [ ] Verify \`build/phases/00-dev.sh\` (\`GEN_XML\`, \`BYOK_VERSION_CODE\`, \`BYOK_VERSION_NAME\`) and hardened \`AndroidManifest.xml\`
           - [ ] Open PR to \`main\` → wait for green build & security checks → merge to publish signed release
           EOF

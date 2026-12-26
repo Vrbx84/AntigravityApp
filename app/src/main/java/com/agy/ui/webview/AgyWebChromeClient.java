@@ -47,7 +47,7 @@ public final class AgyWebChromeClient extends WebChromeClient {
     @Override
     public boolean onConsoleMessage(ConsoleMessage cm) {
         if (cm != null) {
-            String msg = cm.message();
+            String msg = com.agy.util.SecretRedactor.redact(cm.message());
             String src = cm.sourceId();
             int line = cm.lineNumber();
             ConsoleMessage.MessageLevel lvl = cm.messageLevel();

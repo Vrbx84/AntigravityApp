@@ -98,6 +98,11 @@ public final class RuntimeManager {
 
     /** Loader + flags + env required to boot the patched core. */
     public String[] coreCommand() {
+        return coreCommand(com.agy.core.ByomGatewaySupervisor.wasStartedReady());
+    }
+
+    /** Loader + flags required to boot the patched core using a snapshotted BYOM state. */
+    public String[] coreCommand(boolean useByom) {
         File bin = getBinDir();
         File lib = getLibDir();
         File loader = new File(bin, RuntimePaths.LOADER_NAME);
@@ -137,7 +142,6 @@ public final class RuntimeManager {
         cmd.add(RuntimePaths.APP_DATA_DIR_NAME);
         cmd.add("--web_bundle_path");
         cmd.add(getWebDir().getAbsolutePath());
-        boolean useByom = com.agy.core.ByomGatewaySupervisor.wasStartedReady();
         cmd.add("--api_server_url");
         cmd.add(useByom ? com.agy.core.ByomGatewaySupervisor.GATEWAY_URL : "https://generativelanguage.googleapis.com");
         cmd.add("--cloud_code_endpoint");
@@ -149,6 +153,10 @@ public final class RuntimeManager {
 
     public void applyEnvironment(ProcessBuilder pb) {
         CoreEnvironment.apply(this, pb);
+    }
+
+    public void applyEnvironment(ProcessBuilder pb, boolean useByom) {
+        CoreEnvironment.apply(this, pb, useByom);
     }
 
     // ---- network config ---------------------------------------------------

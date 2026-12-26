@@ -156,7 +156,22 @@ public final class ShellBridgeInstaller {
                 bos.write(buf, 0, n);
             }
             byte[] raw = bos.toByteArray();
-            if (raw.length > 0 && (!dst.isFile() || dst.length() != raw.length)) {
+            boolean sameBytes = false;
+            if (raw.length > 0 && dst.isFile() && dst.length() == raw.length) {
+                try (InputStream existingIn = new FileInputStream(dst)) {
+                    byte[] existing = new byte[raw.length];
+                    int off = 0;
+                    while (off < existing.length) {
+                        int r = existingIn.read(existing, off, existing.length - off);
+                        if (r <= 0) break;
+                        off += r;
+                    }
+                    sameBytes = (off == raw.length) && java.util.Arrays.equals(existing, raw);
+                } catch (Throwable ignored) {
+                    sameBytes = false;
+                }
+            }
+            if (raw.length > 0 && !sameBytes) {
                 File tmp = new File(libDir, "libagy-go-dns.so.tmp");
                 try (OutputStream out = new FileOutputStream(tmp)) {
                     out.write(raw);
@@ -699,6 +714,11 @@ public final class ShellBridgeInstaller {
      * Replaces the 31-byte ASCII sequence "/data/data/com.termux/files/usr" with
      * the exact same length 31-byte sequence "/data/data/com.agy////files/usr"
      * inside ELF binaries (bash, libtermux-exec.so, etc.) using an atomic temp-file swap.
+     *
+     * Note for com.alam.antigravity builds: "/data/data/com.alam.antigravity/files/usr"
+     * is 41 bytes and cannot fit in-place inside a 31-byte ELF string slot. Runtime
+     * scripts export PREFIX/HOME/LD_LIBRARY_PATH explicitly, and Android UID isolation
+     * blocks cross-app access to com.agy if installed side-by-side.
      */
     private static void patchTermuxBinaryPrefixInPlace(File file) {
         if (file == null || !file.isFile()) return;
@@ -793,8 +813,9 @@ public final class ShellBridgeInstaller {
                         + "if [ ! -f \"$NPM_CLI\" ] && [ -x \"$PREFIX/bin/node\" ] && [ -x \"$PREFIX/bin/curl\" ]; then\n"
                         + "  \"$PREFIX/bin/mkdir\" -p \"$PREFIX/lib/node_modules/npm\" \"$PREFIX/tmp\" 2>/dev/null || true\n"
                         + "  \"$PREFIX/bin/curl\" -fsSL --cacert \"$PREFIX/etc/tls/cert.pem\" \"https://registry.npmjs.org/npm/-/npm-10.9.2.tgz\" -o \"$PREFIX/tmp/npm.tgz\" 2>/dev/null \\\n"
+                        + "    && [ \"$(sha256sum \"$PREFIX/tmp/npm.tgz\" 2>/dev/null | cut -d' ' -f1)\" = \"5cd1e5ab971ea6333f910bc2d50700167c5ef4e66da279b2a3efc874c6b116e4\" ] \\\n"
                         + "    && \"$PREFIX/bin/tar\" -xzf \"$PREFIX/tmp/npm.tgz\" -C \"$PREFIX/lib/node_modules/npm\" --strip-components=1 2>/dev/null \\\n"
-                        + "    && \"$PREFIX/bin/rm\" -f \"$PREFIX/tmp/npm.tgz\" 2>/dev/null || true\n"
+                        + "    && \"$PREFIX/bin/rm\" -f \"$PREFIX/tmp/npm.tgz\" 2>/dev/null || \"$PREFIX/bin/rm\" -f \"$PREFIX/tmp/npm.tgz\" 2>/dev/null || true\n"
                         + "fi\n"
                         + "if [ -f \"$NPM_CLI\" ] && [ -x \"$PREFIX/bin/node\" ]; then\n"
                         + "  exec \"$PREFIX/bin/node\" \"$NPM_CLI\" \"$@\"\n"

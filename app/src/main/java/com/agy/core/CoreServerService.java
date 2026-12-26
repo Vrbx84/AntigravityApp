@@ -142,7 +142,11 @@ public final class CoreServerService extends Service {
                         break;
                     }
                 }
-                ByomGatewaySupervisor.waitForPortClosed(2500L);
+                if (!ByomGatewaySupervisor.waitForPortClosed(2500L)) {
+                    Log.w(TAG, "requestRelaunch: BYOM port still open after 2.5s; reaping orphans");
+                    ByomGatewaySupervisor.forceKillOrphans();
+                    ByomGatewaySupervisor.waitForPortClosed(1500L);
+                }
                 try {
                     Thread.sleep(250L);
                 } catch (InterruptedException ignored) {
