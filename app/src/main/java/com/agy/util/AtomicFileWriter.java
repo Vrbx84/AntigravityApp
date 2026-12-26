@@ -1,38 +1,78 @@
 package com.agy.util;
 
+import android.system.Os;
+import android.util.Log;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
-import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 
-/** Writes files atomically (sibling temp file + rename) so readers see all or nothing. */
+/** Writes files atomically (unique sibling temp file + fsync + optional chmod + rename). */
 public final class AtomicFileWriter {
+
+    private static final String TAG = "AtomicFileWriter";
 
     private AtomicFileWriter() {
     }
 
-    /** Text write via a sibling temp file then rename; falls back to a retry. */
+    /** Text write via a unique sibling temp file then rename. */
     public static void writeText(File target, String content) {
+        writeText(target, content, -1);
+    }
+
+    /**
+     * Text write via a unique sibling temp file, applying {@code posixMode} (when >= 0)
+     * before renaming into place so secret files are never momentarily world-readable.
+     */
+    public static boolean writeText(File target, String content, int posixMode) {
+        if (target == null || content == null) {
+            return false;
+        }
         File dir = target.getParentFile();
         if (dir != null && !dir.exists() && !dir.mkdirs()) {
-            return;
+            Log.w(TAG, "writeText: cannot create parent dir for " + target.getName());
+            return false;
         }
-        File tmp = new File(dir, target.getName() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(content.getBytes(Charset.forName("UTF-8")));
-            out.flush();
-            out.getFD().sync();
-        } catch (Exception e) {
+        File tmp = null;
+        try {
+            tmp = File.createTempFile("." + target.getName() + ".", ".tmp", dir);
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(content.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                out.getFD().sync();
+            }
+            if (posixMode >= 0) {
+                applyMode(tmp, posixMode);
+            }
+            if (tmp.renameTo(target)) {
+                return true;
+            }
+            if (target.delete() && tmp.renameTo(target)) {
+                return true;
+            }
+            Log.w(TAG, "writeText: rename failed for " + target.getName());
             IoUtil.deleteQuietly(tmp);
-            return;
+            return false;
+        } catch (Exception e) {
+            Log.w(TAG, "writeText failed for " + target.getName() + ": " + e.getMessage());
+            IoUtil.deleteQuietly(tmp);
+            return false;
         }
-        if (tmp.renameTo(target)) {
-            return;
+    }
+
+    private static void applyMode(File file, int mode) {
+        try {
+            Os.chmod(file.getAbsolutePath(), mode);
+        } catch (Throwable ignored) {
+            boolean ownerOnly = (mode & 0077) == 0;
+            file.setReadable(false, false);
+            file.setReadable((mode & 0444) != 0, ownerOnly);
+            file.setWritable(false, false);
+            file.setWritable((mode & 0222) != 0, ownerOnly);
+            file.setExecutable(false, false);
+            file.setExecutable((mode & 0111) != 0, ownerOnly);
         }
-        if (target.delete() && tmp.renameTo(target)) {
-            return;
-        }
-        IoUtil.deleteQuietly(tmp);
     }
 
     /**
@@ -57,6 +97,7 @@ public final class AtomicFileWriter {
             }
             return true;
         } catch (Exception e) {
+            Log.w(TAG, "writeBytes failed for " + file.getName() + ": " + e.getMessage());
             IoUtil.deleteQuietly(tmp);
             return false;
         }

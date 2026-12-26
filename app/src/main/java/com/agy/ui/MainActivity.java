@@ -58,6 +58,7 @@ public class MainActivity extends Activity
     private static final int REQUEST_AUDIO_PERMISSION = 1003;
     private static final int REQUEST_BACKUP_EXPORT = 1004;
     private static final int REQUEST_BACKUP_RESTORE = 1005;
+    private static final int REQUEST_NOTIFICATIONS = 1006;
     private static final long SPLASH_TIMEOUT_MS = 45000;
     private static final long POLL_INTERVAL_MS = 50;
 
@@ -67,6 +68,7 @@ public class MainActivity extends Activity
     private android.webkit.PermissionRequest pendingWebPermissionRequest;
     private String pendingMicJsCallbackId;
     private boolean startupAudioPermissionRequested = false;
+    private boolean storagePromptShownThisLaunch = false;
     private boolean notificationPermissionSynced = false;
 
     private ThemeManager themeManager;
@@ -277,7 +279,7 @@ public class MainActivity extends Activity
             if (isFinishing() || isDestroyed()) {
                 return;
             }
-            HostModePrefs.setCompanionHostMode(this, false, true);
+            HostModePrefs.setCompanionHostMode(this, false, false);
             if (hostDashboardView != null) {
                 hostDashboardView.destroy();
                 rootLayout.removeView(hostDashboardView);
@@ -624,7 +626,7 @@ public class MainActivity extends Activity
         startupAudioPermissionRequested = true;
         if (!needed.isEmpty()) {
             try {
-                requestPermissions(needed.toArray(new String[0]), REQUEST_AUDIO_PERMISSION);
+                requestPermissions(needed.toArray(new String[0]), REQUEST_NOTIFICATIONS);
             } catch (Throwable ignored) {
             }
         }
@@ -655,19 +657,37 @@ public class MainActivity extends Activity
 
     private void requestStoragePermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                if (!android.os.Environment.isExternalStorageManager()) {
-                    Intent intent = new Intent(
-                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                    intent.setData(Uri.parse("package:" + getPackageName()));
-                    startActivity(intent);
+            if (!android.os.Environment.isExternalStorageManager()) {
+                if (storagePromptShownThisLaunch) {
+                    return;
                 }
-            } catch (Exception e) {
-                try {
-                    startActivity(new Intent(
-                            android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
-                } catch (Exception ignored) {
-                }
+                storagePromptShownThisLaunch = true;
+                handler.post(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    new android.app.AlertDialog.Builder(this)
+                            .setTitle("All Files Access")
+                            .setMessage("Grant All Files Access so shared project folders in Internal storage/AntigravityProjects stay accessible.")
+                            .setNegativeButton("Not Now", (d, w) -> requestBatteryOptimizationExemption())
+                            .setOnCancelListener(d -> requestBatteryOptimizationExemption())
+                            .setPositiveButton("Open Settings", (d, w) -> {
+                                try {
+                                    Intent intent = new Intent(
+                                            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                                    intent.setData(Uri.parse("package:" + getPackageName()));
+                                    startActivity(intent);
+                                } catch (Exception e) {
+                                    try {
+                                        startActivity(new Intent(
+                                                android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                            })
+                            .show();
+                });
+                return;
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -678,6 +698,7 @@ public class MainActivity extends Activity
                         android.Manifest.permission.READ_EXTERNAL_STORAGE,
                         android.Manifest.permission.WRITE_EXTERNAL_STORAGE
                 }, REQUEST_STORAGE);
+                return;
             }
         }
         requestBatteryOptimizationExemption();
@@ -840,6 +861,12 @@ public class MainActivity extends Activity
     }
 
     public void requestWebViewAudioPermission(android.webkit.PermissionRequest request) {
+        if (this.pendingWebPermissionRequest != null && this.pendingWebPermissionRequest != request) {
+            try {
+                this.pendingWebPermissionRequest.deny();
+            } catch (Throwable ignored) {
+            }
+        }
         this.pendingWebPermissionRequest = request;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_AUDIO_PERMISSION);
@@ -854,6 +881,9 @@ public class MainActivity extends Activity
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                     && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                     != PackageManager.PERMISSION_GRANTED) {
+                if (this.pendingMicJsCallbackId != null && !this.pendingMicJsCallbackId.equals(callbackId)) {
+                    resolveMicJsCallback(this.pendingMicJsCallbackId, "denied");
+                }
                 this.pendingMicJsCallbackId = callbackId;
                 requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_AUDIO_PERMISSION);
             } else {
@@ -881,8 +911,15 @@ public class MainActivity extends Activity
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_AUDIO_PERMISSION) {
+        if (requestCode == REQUEST_NOTIFICATIONS) {
             syncForegroundNotificationIfPermitted();
+            return;
+        }
+        if (requestCode == REQUEST_STORAGE) {
+            requestBatteryOptimizationExemption();
+            return;
+        }
+        if (requestCode == REQUEST_AUDIO_PERMISSION) {
             boolean granted = false;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 granted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)

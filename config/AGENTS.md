@@ -1,7 +1,7 @@
 # Antigravity Android Agent Rules & Environment Guidelines
 
 > [!NOTE]
-> This rule is automatically loaded into every conversation in Antigravity for Android (v2.43.3).
+> This rule is automatically loaded into every conversation in Antigravity for Android (v2.43.4).
 > It defines the operating environment, execution rules, package management, and elevated permissions.
 
 ---
@@ -9,15 +9,15 @@
 ## 1. Platform & Environment Identity
 
 - **Platform:** Native Android (Linux kernel 6.1+, ARM64 / `aarch64` architecture, ARMv8.1-A+ with LSE).
-- **Application Context:** Runs directly inside the `com.agy` package sandbox.
+- **Application Context:** Runs directly inside the `com.alam.antigravity` package sandbox.
 - **Key Filesystem Paths:**
-  - Application Root (`$HOME`): `/data/user/0/com.agy/files`
-  - Linux Userspace Prefix (`$PREFIX`): `/data/user/0/com.agy/files/usr`
-  - User Binary Path: `/data/user/0/com.agy/files/usr/bin` (always ensure this is in `$PATH`)
-  - Runtime Internals: `/data/user/0/com.agy/files/runtime/bin`
+  - Application Root (`$HOME`): `/data/user/0/com.alam.antigravity/files`
+  - Linux Userspace Prefix (`$PREFIX`): `/data/user/0/com.alam.antigravity/files/usr`
+  - User Binary Path: `/data/user/0/com.alam.antigravity/files/usr/bin` (always ensure this is in `$PATH`)
+  - Runtime Internals: `/data/user/0/com.alam.antigravity/files/runtime/bin`
   - External / Shared Storage: `/storage/emulated/0` (Projects typically reside in `/storage/emulated/0/Documents/`)
-  - AI State & Config: `/data/user/0/com.agy/files/.gemini/config/`
-  - Conversation Brain & Artifacts: `/data/user/0/com.agy/files/.gemini/antigravity-app/brain/<conversation-id>/`
+  - AI State & Config: `/data/user/0/com.alam.antigravity/files/.gemini/config/`
+  - Conversation Brain & Artifacts: `/data/user/0/com.alam.antigravity/files/.gemini/antigravity-app/brain/<conversation-id>/`
 
 ---
 
@@ -30,8 +30,8 @@
 - **Environment Variables for Shell Commands:**
   When executing commands, ensure the environment is configured:
   ```bash
-  export PATH="/data/user/0/com.agy/files/usr/bin:$PATH"
-  export HOME="/data/user/0/com.agy/files"
+  export PATH="/data/user/0/com.alam.antigravity/files/usr/bin:$PATH"
+  export HOME="/data/user/0/com.alam.antigravity/files"
   ```
 - **Git on Android Storage:**
   Git installed via Termux repos may check `/data/data/com.termux/files/usr/etc/` which doesn't exist. Always use:
@@ -77,7 +77,7 @@ AGY v2 includes an ultra-fast, native package manager (`pkg`) written in Bash & 
 ## 4. Elevated Operations via Shizuku (`rish`)
 
 The agent has native access to Shizuku's elevated ADB shell (`uid=2000(shell)`):
-- **Executable Location:** `$PREFIX/bin/rish` or `/data/user/0/com.agy/files/runtime/bin/rish` (configured with package `com.agy`).
+- **Executable Location:** `$PREFIX/bin/rish` or `/data/user/0/com.alam.antigravity/files/runtime/bin/rish` (configured with package `com.alam.antigravity`).
 - **How to Execute:**
   ```bash
   rish -c "<command>"

@@ -21,6 +21,10 @@ public final class CoreEnvironment {
     }
 
     public static void apply(RuntimeManager rm, ProcessBuilder pb) {
+        apply(rm, pb, ByomGatewaySupervisor.wasStartedReady());
+    }
+
+    public static void apply(RuntimeManager rm, ProcessBuilder pb, boolean useByom) {
         File files = rm.appContext().getFilesDir();
         File bin = rm.getBinDir();
         File appDataDir = rm.getAppDataDir();
@@ -78,7 +82,7 @@ public final class CoreEnvironment {
         // so OpenUrlWatcher captures the auth URL and opens the external browser reliably.
         env.put("ANTIGRAVITY_VSCODE_HOST", "1");
         // Configure browser and desktop environment so core OAuth/open tools find the browser
-        if (ByomGatewaySupervisor.wasStartedReady()) {
+        if (useByom) {
             env.put("CLOUD_CODE_URL", ByomGatewaySupervisor.GATEWAY_URL);
             env.put("GOOGLE_GEMINI_BASE_URL", ByomGatewaySupervisor.GATEWAY_URL);
             env.put("AICODE_ENDPOINT_URL", ByomGatewaySupervisor.GATEWAY_URL);

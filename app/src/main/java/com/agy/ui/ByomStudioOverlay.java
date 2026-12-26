@@ -18,7 +18,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -30,7 +32,10 @@ import android.widget.Toast;
 import com.agy.core.ByomGatewaySupervisor;
 import com.agy.core.CoreServerService;
 import com.agy.runtime.RuntimeManager;
+import com.agy.ui.download.FileDownloader;
 import com.agy.util.LoopbackHost;
+
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Adds a sleek draggable "BYOK" pill on top of the exact Antigravity Workbench
@@ -58,6 +63,7 @@ public final class ByomStudioOverlay {
     private volatile boolean open = false;
     private volatile boolean destroyed = false;
     private volatile boolean syncing = false;
+    private final AtomicInteger openSessionSeq = new AtomicInteger(0);
 
     private float dragStartY = 0f;
     private float dragStartTopMargin = 0f;
@@ -81,7 +87,12 @@ public final class ByomStudioOverlay {
                 Gravity.END | Gravity.TOP
         );
         int savedTop = loadPillTopMargin();
-        lp.topMargin = savedTop > 0 ? savedTop : dp(112);
+        int screenH = rootLayout.getHeight() > 0
+                ? rootLayout.getHeight()
+                : activity.getResources().getDisplayMetrics().heightPixels;
+        int maxTop = Math.max(dp(120), screenH - dp(140));
+        int initialTop = savedTop > 0 ? savedTop : dp(112);
+        lp.topMargin = Math.max(dp(48), Math.min(maxTop, initialTop));
         lp.rightMargin = dp(10);
         rootLayout.addView(fabPill, lp);
         refreshPillBadgeAsync();
@@ -127,12 +138,13 @@ public final class ByomStudioOverlay {
             offlinePanel.setVisibility(View.GONE);
         }
         studioWebView.setVisibility(View.VISIBLE);
+        final int sessionId = openSessionSeq.incrementAndGet();
         final RuntimeManager rm = runtimeManager;
         final Context ctx = appContext;
         new Thread(() -> {
             final boolean ready = ByomGatewaySupervisor.ensureStarted(rm, ctx.getFilesDir());
             runOnUiIfAlive(() -> {
-                if (!open || studioWebView == null) {
+                if (!open || studioWebView == null || openSessionSeq.get() != sessionId) {
                     return;
                 }
                 updatePillText(ready);
@@ -158,6 +170,7 @@ public final class ByomStudioOverlay {
     }
 
     public void close() {
+        openSessionSeq.incrementAndGet();
         open = false;
         if (modalContainer != null) {
             modalContainer.setVisibility(View.GONE);
@@ -178,16 +191,22 @@ public final class ByomStudioOverlay {
     }
 
     public void destroy() {
+        openSessionSeq.incrementAndGet();
         destroyed = true;
         open = false;
         if (studioWebView != null) {
+            WebView wv = studioWebView;
+            studioWebView = null;
             try {
-                studioWebView.stopLoading();
-                studioWebView.loadUrl("about:blank");
-                studioWebView.destroy();
+                wv.stopLoading();
+                wv.loadUrl("about:blank");
+                if (wv.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) wv.getParent()).removeView(wv);
+                }
+                wv.removeAllViews();
+                wv.destroy();
             } catch (Throwable ignored) {
             }
-            studioWebView = null;
         }
         if (modalContainer != null) {
             rootLayout.removeView(modalContainer);
@@ -419,6 +438,8 @@ public final class ByomStudioOverlay {
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         studioWebView.setWebChromeClient(new WebChromeClient());
         studioWebView.setWebViewClient(new StudioWebViewClient());
+        studioWebView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) ->
+                FileDownloader.handleDownload(activity, studioWebView, url, userAgent, contentDisposition, mimetype, contentLength));
 
         modalContainer.addView(studioWebView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -462,6 +483,44 @@ public final class ByomStudioOverlay {
                 handler.cancel();
             }
         }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (request == null || !request.isForMainFrame()) {
+                return;
+            }
+            String desc = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && error != null && error.getDescription() != null)
+                    ? error.getDescription().toString() : "Connection error";
+            showStudioOfflineError("Studio load error: " + desc);
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+            if (request == null || !request.isForMainFrame() || errorResponse == null) {
+                return;
+            }
+            if (errorResponse.getStatusCode() >= 500) {
+                showStudioOfflineError("Studio HTTP " + errorResponse.getStatusCode());
+            }
+        }
+    }
+
+    private void showStudioOfflineError(final String message) {
+        runOnUiIfAlive(() -> {
+            if (!open) {
+                return;
+            }
+            if (statusLabel != null) {
+                statusLabel.setText(message);
+                statusLabel.setTextColor(Color.parseColor("#F59E0B"));
+            }
+            if (studioWebView != null) {
+                studioWebView.setVisibility(View.GONE);
+            }
+            if (offlinePanel != null) {
+                offlinePanel.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
     private boolean handleStudioNavigation(String url) {
