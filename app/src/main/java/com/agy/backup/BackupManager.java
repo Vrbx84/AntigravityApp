@@ -578,7 +578,7 @@ public final class BackupManager {
                 // 1. Cleanly stop CoreServerService & BYOM gateway so SQLite WAL descriptors close
                 int port = CoreRuntimeState.httpsPort > 0
                         ? CoreRuntimeState.httpsPort
-                        : RuntimeConfig.httpsPort(appContext);
+                        : com.agy.runtime.RuntimeConfig.httpsPort(appContext);
                 CoreServiceLauncher.stop(appContext);
                 serviceStopped = true;
                 long stopDeadline = System.currentTimeMillis() + 5000L;
