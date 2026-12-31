@@ -25,7 +25,16 @@ Run the full standalone Antigravity Android experience side-by-side with officia
 
 Always grab the newest signed APK from the **Latest Release** page (so you never end up on an outdated build):
 
-- **[Download — Antigravity BYOK APK (Latest)](https://github.com/Vrbx84/AntigravityApp/releases/latest)**
+<p align="center">
+  <a href="https://github.com/Vrbx84/AntigravityApp/releases/latest"><img src="https://img.shields.io/badge/Download_APK-Latest_Release-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Antigravity BYOK APK (Latest Release)"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Vrbx84/AntigravityApp/releases/latest"><img src="https://img.shields.io/github/v/release/Vrbx84/AntigravityApp?label=Release" alt="Latest Release"></a>
+  <a href="https://github.com/Vrbx84/AntigravityApp/releases"><img src="https://img.shields.io/github/downloads/Vrbx84/AntigravityApp/total?label=Total%20Downloads&color=3DDC84" alt="Total Downloads"></a>
+  <a href="https://github.com/Vrbx84/AntigravityApp/releases/latest"><img src="https://img.shields.io/github/downloads/Vrbx84/AntigravityApp/latest/total?label=Latest%20Downloads&color=0EA5E9" alt="Latest Downloads"></a>
+</p>
+
 - Package ID: **`com.alam.antigravity`** (installs side-by-side with official `com.agy`; updates cleanly over previous `com.alam.antigravity` builds signed with the same key)
 - Verify the **SHA-256** digest shown under the APK asset on the GitHub Release page before installing.
 
