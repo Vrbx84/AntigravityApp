@@ -31,6 +31,14 @@ Always grab the newest signed APK from the **Latest Release** page (so you never
 
 ---
 
+## Screenshots
+
+| BYOK home | BYOM Studio — models | BYOM Studio — connect providers |
+|---|---|---|
+| ![Antigravity BYOK home with BYOK pill](docs/assets/byok_home.jpg) | ![BYOM Studio model list](docs/assets/byom_studio_models.jpg) | ![BYOM Studio connect providers](docs/assets/byom_studio_connect.jpg) |
+
+---
+
 ## How to Install & Use
 
 ### 1. Install the App
