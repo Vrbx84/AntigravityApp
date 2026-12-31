@@ -160,7 +160,7 @@ public final class UsbOtgBridgeServer {
     }
 
     public synchronized void stop() {
-        if (!running.compareAndSet(false, false)) {
+        if (!running.compareAndSet(true, false)) {
             return;
         }
         unregisterUsbReceiver();

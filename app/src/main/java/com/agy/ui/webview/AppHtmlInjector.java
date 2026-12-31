@@ -67,6 +67,7 @@ public final class AppHtmlInjector {
                     + "requestMicAccess:function(id){return _nb.requestMicAccessAuth(_bt,String(id||''));},"
                     + "openAppSettings:function(){return _nb.openAppSettingsAuth(_bt);},"
                     + "getAppVersion:function(){return _nb.getAppVersion();},"
+                    + "isUpdaterEnabled:function(){return _nb.isUpdaterEnabled();},"
                     + "getUpdateStateJson:function(){return _nb.getUpdateStateJson();},"
                     + "checkForAppUpdates:function(m){return _nb.checkForAppUpdatesAuth(_bt,!!m);},"
                     + "applyAppUpdate:function(){return _nb.applyAppUpdateAuth(_bt);},"

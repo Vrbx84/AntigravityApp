@@ -64,7 +64,7 @@ New project workspaces use the shared internal-storage folder `Internal storage/
 | **App Name** | `Antigravity` | `Antigravity BYOK` |
 | **Package ID** | `com.agy` | `com.alam.antigravity` *(side-by-side install)* |
 | **Core HTTPS Port** | `45157` | `45158` |
-| **BYOM Local Gateway** | — | `127.0.0.1:24181` (`agy-byom v1.5.13`) |
+| **BYOM Local Gateway** | — | `127.0.0.1:24181` (`agy-byom v1.6.1`) |
 | **Android / Arch** | Android 7.0+ (ARM64) | Android 7.0+ (ARM64, `targetSdk 28`) |
 | **In-App Auto-Updater** | Enabled | **Disabled** (`REQUEST_INSTALL_PACKAGES` & `UpdateApkProvider` removed) |
 | **Cleartext Traffic** | Global enabled | **Disabled** (`127.0.0.1`/`localhost` only via `network_security_config.xml`) |
@@ -138,10 +138,10 @@ flowchart LR
 No Gradle required — builds with Bash + `aapt` + `javac` + `r8.jar` + `zipalign` + `apksigner` + `python3`:
 
 ```bash
-# 1. Download pristine agy-byom v1.5.13 (linux-arm64) & verify SHA-256
+# 1. Download pristine agy-byom v1.6.1 (linux-arm64) & verify SHA-256
 mkdir -p core/tools
-curl -fSL "https://github.com/minhdevtry/agy-byom/releases/download/v1.5.13/agy-byom-linux-arm64" -o core/tools/agy-byom
-echo "cbbd53dbb78df567023007c8c05d68fa464eed44cb50041b7d49d8419202ed68  core/tools/agy-byom" | sha256sum -c -
+curl -fSL "https://github.com/minhdevtry/agy-byom/releases/download/v1.6.1/agy-byom-linux-arm64" -o core/tools/agy-byom
+echo "d2d4961669256d8968d0e4496168b76ab9200dae6f23a91dd6832228b37cabd9  core/tools/agy-byom" | sha256sum -c -
 chmod 755 core/tools/agy-byom
 
 # 2. Optional signing config (KEYSTORE, KEY_ALIAS, KEY_PASS, STORE_PASS)
@@ -153,6 +153,8 @@ bash build.sh --dev
 ```
 
 **CI Secrets required:** `RELEASE_KEYSTORE_B64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.
+
+**CI Actions permission note:** For `upstream-sync.yml` to open staging Issues/PRs automatically, enable **Settings → Actions → General → Workflow permissions → Read and write permissions** (and allow GitHub Actions to create and approve pull requests).
 
 > **Integrity tip:** Never commit `core/tools/agy-byom` after running it locally inside `com.agy` — runtime DNS rewriting can alter its bytes (`etc/resolv` → `proc/self/`). Always fetch and SHA-256-verify the pristine binary during build.
 

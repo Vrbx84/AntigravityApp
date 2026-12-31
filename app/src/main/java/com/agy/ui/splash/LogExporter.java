@@ -8,7 +8,10 @@ import android.os.Build;
 import android.os.Environment;
 import android.widget.Toast;
 
+import com.agy.core.ByomGatewaySupervisor;
 import com.agy.core.CoreRuntimeState;
+import com.agy.runtime.RuntimeConfig;
+import com.agy.util.SecretRedactor;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -27,6 +30,7 @@ public final class LogExporter {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final int MAX_LOG_BYTES = 300_000;
+    private static final int MAX_BYOM_LOG_BYTES = 100_000;
 
     private LogExporter() {
     }
@@ -35,15 +39,15 @@ public final class LogExporter {
         if (text == null || text.isEmpty()) {
             return "none";
         }
-        return text.replaceAll("csrf_token=[^&\\s]+", "csrf_token=REDACTED");
+        return SecretRedactor.redact(text);
     }
 
     public static String collectDiagnostics(Context context) {
         StringBuilder sb = new StringBuilder();
         sb.append("=== Antigravity Diagnostics ===\n");
         sb.append("Timestamp: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append("\n");
-        String verName = "2.43.4";
-        long verCode = 68;
+        String verName = RuntimeConfig.CORE_VERSION;
+        long verCode = 69;
         if (context != null) {
             try {
                 android.content.pm.PackageInfo pi = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
@@ -60,6 +64,10 @@ public final class LogExporter {
         sb.append("Supported ABIs: ").append(Arrays.toString(Build.SUPPORTED_ABIS)).append("\n");
         sb.append("Last Error: ").append(CoreRuntimeState.lastError != null ? redactSecrets(CoreRuntimeState.lastError) : "none").append("\n");
         sb.append("Server URL: ").append(CoreRuntimeState.serverUrl != null ? redactSecrets(CoreRuntimeState.serverUrl) : "none").append("\n");
+        sb.append("BYOM Gateway: ").append(ByomGatewaySupervisor.GATEWAY_URL)
+                .append(" (startedReady=").append(ByomGatewaySupervisor.wasStartedReady())
+                .append(", dnsPatchWarning=").append(ByomGatewaySupervisor.isDnsPatchWarning())
+                .append(")\n");
         sb.append("\n=== Core Log (files/logs/core.log) ===\n");
 
         if (context == null) {
@@ -67,31 +75,36 @@ public final class LogExporter {
             return sb.toString();
         }
 
-        File logFile = new File(context.getFilesDir(), "logs/core.log");
+        appendLogTail(sb, new File(context.getFilesDir(), "logs/core.log"), MAX_LOG_BYTES, "logs/core.log");
+        sb.append("\n=== BYOM Gateway Log (files/logs/byom.log) ===\n");
+        appendLogTail(sb, new File(context.getFilesDir(), "logs/byom.log"), MAX_BYOM_LOG_BYTES, "logs/byom.log");
+        return sb.toString();
+    }
+
+    private static void appendLogTail(StringBuilder sb, File logFile, int maxBytes, String label) {
         if (!logFile.exists() || logFile.length() == 0) {
-            sb.append("(logs/core.log is empty or does not exist)\n");
-        } else {
-            try {
-                long len = logFile.length();
-                long skipBytes = Math.max(0, len - MAX_LOG_BYTES);
-                try (FileInputStream fis = new FileInputStream(logFile)) {
-                    if (skipBytes > 0) {
-                        long skipped = fis.skip(skipBytes);
-                        sb.append("... [truncated ").append(skipped).append(" bytes; showing last ")
-                                .append(len - skipped).append(" bytes of ").append(len).append(" total] ...\n");
-                    }
-                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(fis, UTF8))) {
-                        String line;
-                        while ((line = reader.readLine()) != null) {
-                            sb.append(redactSecrets(line)).append("\n");
-                        }
+            sb.append("(").append(label).append(" is empty or does not exist)\n");
+            return;
+        }
+        try {
+            long len = logFile.length();
+            long skipBytes = Math.max(0, len - maxBytes);
+            try (FileInputStream fis = new FileInputStream(logFile)) {
+                if (skipBytes > 0) {
+                    long skipped = fis.skip(skipBytes);
+                    sb.append("... [truncated ").append(skipped).append(" bytes; showing last ")
+                            .append(len - skipped).append(" bytes of ").append(len).append(" total] ...\n");
+                }
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(fis, UTF8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(SecretRedactor.redact(line)).append("\n");
                     }
                 }
-            } catch (Exception e) {
-                sb.append("Error reading log file: ").append(e.getMessage()).append("\n");
             }
+        } catch (Exception e) {
+            sb.append("Error reading ").append(label).append(": ").append(e.getMessage()).append("\n");
         }
-        return sb.toString();
     }
 
     public static void copyToClipboard(Context context) {

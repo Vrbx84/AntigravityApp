@@ -800,11 +800,13 @@ public final class HostDashboardView extends ScrollView {
         hostNameValue.setText(snap.hostname);
         styleSwitch(snap.remoteEnabledSetting);
 
+        String byomSuffix = snap.byomReady ? " · BYOM ●" : " · BYOM ○";
         if (snap.engineRssMb > 0) {
-            ramBadge.setText(snap.engineRssMb + " MB");
+            ramBadge.setText(snap.engineRssMb + " MB" + byomSuffix);
             ramBadge.setVisibility(View.VISIBLE);
         } else {
-            ramBadge.setVisibility(View.GONE);
+            ramBadge.setText(snap.byomReady ? "BYOM ●" : "BYOM ○");
+            ramBadge.setVisibility(View.VISIBLE);
         }
 
         if (snap.coreError != null && !snap.coreRestarting) {

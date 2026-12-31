@@ -217,7 +217,7 @@ public final class CoreProcessSupervisor {
                 new InputStreamReader(proc.getInputStream()))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                Log.d(TAG, line);
+                Log.d(TAG, com.agy.util.SecretRedactor.redact(line));
                 CoreLogWriter.writeLine(log, line);
                 inspectStreamTelemetry(line);
                 openUrlWatcher.handleStreamLine(line);

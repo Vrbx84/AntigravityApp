@@ -36,7 +36,7 @@ import java.util.Map;
 
 /**
  * Supervises the embedded agy-byom local gateway (127.0.0.1:24181) so the
- * unmodified Antigravity v2.42.1 engine routes custom BYOK providers
+ * Antigravity engine routes custom BYOK providers
  * (OpenRouter, NVIDIA NIM, Claude, OpenAI, Groq, DeepSeek, Ollama, ChatGPT,
  * etc.) straight into the native model picker while still forwarding native
  * Google requests upstream.
@@ -55,8 +55,10 @@ public final class ByomGatewaySupervisor {
     private static final long MAX_LOG_BYTES = 1024L * 1024L;
     private static final int MAX_SYNC_OUTPUT_CHARS = 1500;
     private static final long WATCHDOG_INTERVAL_MS = 5000L;
+    private static final int WATCHDOG_HEALTH_TIMEOUT_MS = 1500;
+    private static final int WATCHDOG_MAX_FAILURES = 3;
     private static final int STREAM_CHUNK_BYTES = 65536;
-    private static final long CA_WAIT_TIMEOUT_MS = 4000L;
+    private static final long CA_WAIT_TIMEOUT_MS = 8000L;
     private static final long CA_REFRESH_TIMEOUT_MS = 30_000L;
     private static final String BYOM_GOMEMLIMIT = "192MiB";
 
@@ -66,6 +68,7 @@ public final class ByomGatewaySupervisor {
     private static volatile Process gatewayProcess;
     private static volatile boolean portConfirmedReady = false;
     private static volatile boolean stopping = false;
+    private static volatile boolean dnsPatchWarning = false;
     private static volatile Thread watchdogThread;
     private static volatile Thread caRefreshThread;
 
@@ -78,6 +81,10 @@ public final class ByomGatewaySupervisor {
 
     public static boolean wasStartedReady() {
         return portConfirmedReady && isGatewayHealthy(200);
+    }
+
+    public static boolean isDnsPatchWarning() {
+        return dnsPatchWarning;
     }
 
     /** Returns agy-byom's auto-generated local CA cert ($filesDir/.config/agy-byom/certs/ca.crt). */
@@ -243,12 +250,12 @@ public final class ByomGatewaySupervisor {
             if (stopping || !portConfirmedReady) {
                 return;
             }
-            if (isGatewayHealthy(300)) {
+            if (isGatewayHealthy(WATCHDOG_HEALTH_TIMEOUT_MS)) {
                 consecutiveFailures = 0;
                 continue;
             }
             consecutiveFailures++;
-            if (consecutiveFailures < 2) {
+            if (consecutiveFailures < WATCHDOG_MAX_FAILURES) {
                 continue;
             }
             consecutiveFailures = 0;
@@ -256,7 +263,7 @@ public final class ByomGatewaySupervisor {
                 if (stopping || !portConfirmedReady) {
                     return;
                 }
-                if (!isGatewayHealthy(300)) {
+                if (!isGatewayHealthy(WATCHDOG_HEALTH_TIMEOUT_MS)) {
                     Log.w(TAG, "agy-byom unhealthy or dead mid-session; terminating and restarting");
                     Process old = gatewayProcess;
                     if (old != null) {
@@ -441,8 +448,7 @@ public final class ByomGatewaySupervisor {
                 } catch (Throwable ignored) {
                     continue;
                 }
-                String cmdline = readProcCmdline(new File(pidDir, "cmdline"));
-                if (cmdline.contains("agy-byom-dns") || cmdline.contains("/" + BINARY_NAME + " ")) {
+                if (isByomExecutable(pidDir)) {
                     result.add(pid);
                 }
             }
@@ -451,7 +457,31 @@ public final class ByomGatewaySupervisor {
         return result;
     }
 
-    private static String readProcCmdline(File cmdlineFile) {
+    private static boolean isByomExecutable(File pidDir) {
+        try {
+            String exeTarget = Os.readlink(new File(pidDir, "exe").getAbsolutePath());
+            if (isByomBinaryPath(exeTarget)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        String argv0 = readProcArgv0(new File(pidDir, "cmdline"));
+        return isByomBinaryPath(argv0);
+    }
+
+    private static boolean isByomBinaryPath(String path) {
+        if (path == null || path.isEmpty()) {
+            return false;
+        }
+        String clean = path.endsWith(" (deleted)")
+                ? path.substring(0, path.length() - " (deleted)".length())
+                : path;
+        int slash = clean.lastIndexOf('/');
+        String base = slash >= 0 ? clean.substring(slash + 1) : clean;
+        return BINARY_NAME.equals(base) || "agy-byom-dns".equals(base);
+    }
+
+    private static String readProcArgv0(File cmdlineFile) {
         try (FileInputStream fis = new FileInputStream(cmdlineFile);
              ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
             byte[] buf = new byte[512];
@@ -459,11 +489,12 @@ public final class ByomGatewaySupervisor {
             while ((n = fis.read(buf)) > 0) {
                 for (int i = 0; i < n; i++) {
                     if (buf[i] == 0) {
-                        buf[i] = ' ';
+                        bos.write(buf, 0, i);
+                        return new String(bos.toByteArray(), StandardCharsets.UTF_8).trim();
                     }
                 }
                 bos.write(buf, 0, n);
-                if (bos.size() >= 4096) {
+                if (bos.size() >= 1024) {
                     break;
                 }
             }
@@ -693,8 +724,10 @@ public final class ByomGatewaySupervisor {
             }
 
             if (patched == 0) {
+                dnsPatchWarning = true;
                 Log.w(TAG, "agy-byom-dns warning: 0 resolv.conf literal(s) patched; check upstream binary layout");
             } else {
+                dnsPatchWarning = false;
                 Log.i(TAG, "prepared agy-byom-dns (patched " + patched + " resolv.conf literal(s))");
             }
             FileModeUtil.setExec(tmp);
@@ -722,7 +755,7 @@ public final class ByomGatewaySupervisor {
      * inside {@code buf[0..buf.length)} (caller ensures {@code buf} has {@code needle.length - 1}
      * overlap bytes available past {@code startLimit} when not at EOF).
      */
-    private static int replaceInRange(byte[] buf, int startLimit, byte[] needle, byte[] repl) {
+    static int replaceInRange(byte[] buf, int startLimit, byte[] needle, byte[] repl) {
         if (needle.length != repl.length || needle.length == 0) {
             return 0;
         }

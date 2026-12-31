@@ -300,7 +300,20 @@ function renderSettingsUpdatesSection() {
   var btn = document.getElementById('agy-settings-updates-btn');
   if (!badge || !desc || !btn) return;
 
-  if (st.type === 'ready' && targetVer) {
+  var updaterDisabled = false;
+  try {
+    updaterDisabled = !!(window.Android && typeof window.Android.isUpdaterEnabled === 'function'
+      && window.Android.isUpdaterEnabled() === false);
+  } catch (e) {}
+
+  if (updaterDisabled) {
+    setTextIfChanged(badge, 'v' + installedVer);
+    setTextIfChanged(desc, 'In-app auto-updates are disabled in this build (update manually via GitHub Releases).');
+    if (btn.disabled !== true) btn.disabled = true;
+    setTextIfChanged(btn, 'Disabled');
+    setClassIfChanged(btn, 'px-3 py-1.5 rounded-full text-xs font-medium bg-secondary text-muted-foreground border border-border opacity-70 cursor-not-allowed');
+    setCssIfChanged(btn, '');
+  } else if (st.type === 'ready' && targetVer) {
     setTextIfChanged(badge, 'v' + installedVer + ' \u2192 v' + targetVer);
     setTextIfChanged(desc, 'Update v' + targetVer + ' is downloaded and ready to install.');
     if (btn.disabled !== false) btn.disabled = false;

@@ -8,7 +8,7 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - 'NOTICE'
-      - '.github/workflows/**'
+      - '.github/workflows/upstream-sync.yml'
   pull_request:
     branches: [ main ]
     paths-ignore:
@@ -16,6 +16,7 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - 'NOTICE'
+      - '.github/workflows/upstream-sync.yml'
   workflow_dispatch:
 
 concurrency:
@@ -46,7 +47,7 @@ jobs:
             echo "FAIL: CORE_VERSION missing in config/app.env"
             exit 1
           fi
-          BYOM_VERSION="v1.5.13"
+          BYOM_VERSION="v1.6.1"
           echo "core_version=$CORE_VERSION" >> "$GITHUB_OUTPUT"
           echo "byom_version=$BYOM_VERSION" >> "$GITHUB_OUTPUT"
           echo "Resolved CORE_VERSION=$CORE_VERSION BYOM_VERSION=$BYOM_VERSION"
@@ -68,11 +69,15 @@ jobs:
           done
           echo "All build tools verified!"
 
-      - name: Download & verify pristine agy-byom-linux-arm64 v1.5.13
+      - name: Run unit tests
+        run: |
+          bash tests/run_unit_tests.sh
+
+      - name: Download & verify pristine agy-byom-linux-arm64 v1.6.1
         run: |
           mkdir -p core/tools
-          curl -fSL "https://github.com/minhdevtry/agy-byom/releases/download/v1.5.13/agy-byom-linux-arm64" -o core/tools/agy-byom
-          EXPECTED="cbbd53dbb78df567023007c8c05d68fa464eed44cb50041b7d49d8419202ed68"
+          curl -fSL "https://github.com/minhdevtry/agy-byom/releases/download/v1.6.1/agy-byom-linux-arm64" -o core/tools/agy-byom
+          EXPECTED="d2d4961669256d8968d0e4496168b76ab9200dae6f23a91dd6832228b37cabd9"
           ACTUAL="$(sha256sum core/tools/agy-byom | awk '{print $1}')"
           echo "EXPECTED=$EXPECTED"
           echo "ACTUAL=$ACTUAL"

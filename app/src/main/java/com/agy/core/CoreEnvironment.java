@@ -103,6 +103,8 @@ public final class CoreEnvironment {
                 env.put("SSL_CERT_FILE", bundlePath);
                 env.put("GRPC_DEFAULT_SSL_ROOTS_FILE_PATH", bundlePath);
                 Log.i(TAG, "core env: SSL_CERT_FILE wired to combined BYOM bundle " + bundlePath);
+            } else {
+                Log.w(TAG, "core env: combined BYOM CA bundle not ready at launch; voice dictation TLS may require reload");
             }
             File byomLocalCa = ByomGatewaySupervisor.getLocalCaCertFile(files);
             if (byomLocalCa != null) {

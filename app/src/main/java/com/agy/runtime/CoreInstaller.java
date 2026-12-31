@@ -66,6 +66,7 @@ public final class CoreInstaller {
         }
         if (!isWebExtracted(rm)) {
             try {
+                wipe(rm, rm.getWebDir());
                 AssetUnpacker.unpackTree(ctx, RuntimePaths.WEB_ASSET, rm.getWebDir());
                 writeMarker(rm.getWebDir(), RuntimePaths.WEB_MARKER);
             } catch (IOException e) {
@@ -101,6 +102,14 @@ public final class CoreInstaller {
         }
     }
 
+    private static boolean hasAssetFile(Context ctx, String assetPath) {
+        try (java.io.InputStream in = ctx.getAssets().open(assetPath)) {
+            return in != null;
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
     private static boolean isRuntimeUpToDate(RuntimeManager rm, String expectedHash) {
         if (expectedHash == null || expectedHash.isEmpty()) {
             return false;
@@ -110,6 +119,11 @@ public final class CoreInstaller {
         File loader = new File(rm.getBinDir(), RuntimePaths.LOADER_NAME);
         File lseCompat = new File(rm.getLibDir(), "liblse_compat.so");
         if (!marker.isFile() || !core.isFile() || !loader.isFile() || !lseCompat.isFile()) {
+            return false;
+        }
+        File byomBin = new File(rm.getBinDir(), com.agy.core.ByomGatewaySupervisor.BINARY_NAME);
+        if (!byomBin.isFile() && hasAssetFile(rm.appContext(),
+                RuntimePaths.RUNTIME_ASSET + "/bin/" + com.agy.core.ByomGatewaySupervisor.BINARY_NAME)) {
             return false;
         }
         try {
