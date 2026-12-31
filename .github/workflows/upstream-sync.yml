@@ -214,4 +214,10 @@ jobs:
           EOF
           )"
 
-          gh issue create --title "$TITLE" --body "$BODY"
+          if ! gh issue create --title "$TITLE" --body "$BODY"; then
+            echo "::warning::gh issue create (GraphQL) failed; trying REST API fallback..."
+            if ! gh api -X POST "repos/${GITHUB_REPOSITORY}/issues" -f title="$TITLE" -f body="$BODY" >/dev/null; then
+              echo "::error::Could not create staging Issue for ${NEW_Y}. Enable Settings -> Actions -> General -> Workflow permissions -> Read and write permissions (and allow GitHub Actions to create/approve PRs)."
+              exit 1
+            fi
+          fi

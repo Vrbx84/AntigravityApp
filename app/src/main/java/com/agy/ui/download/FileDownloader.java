@@ -117,14 +117,21 @@ public final class FileDownloader {
     }
 
     public static void requestStoragePermission(final Activity activity, final DownloadTask task) {
+        requestStoragePermission(activity, null, task);
+    }
+
+    public static void requestStoragePermission(final Activity activity, final WebView webView, final DownloadTask task) {
         if (activity == null) return;
+        final java.lang.ref.WeakReference<WebView> webViewRef =
+                webView != null ? new java.lang.ref.WeakReference<>(webView) : null;
         pendingTask = task;
         MAIN_HANDLER.post(new Runnable() {
             @Override
             public void run() {
+                WebView targetWv = webViewRef != null ? webViewRef.get() : null;
                 if (Build.VERSION.SDK_INT >= 30) {
                     // On Android 11+ scoped storage allows writing new files to public Downloads directly
-                    executeTask(activity, null, task);
+                    executeTask(activity, targetWv, task);
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     Toast.makeText(activity, "Storage permission is required to save downloads", Toast.LENGTH_SHORT).show();
                     activity.requestPermissions(new String[]{
@@ -132,7 +139,7 @@ public final class FileDownloader {
                             Manifest.permission.READ_EXTERNAL_STORAGE
                     }, REQUEST_STORAGE_DOWNLOAD);
                 } else {
-                    executeTask(activity, null, task);
+                    executeTask(activity, targetWv, task);
                 }
             }
         });
@@ -161,7 +168,7 @@ public final class FileDownloader {
                                       String mimeType, long contentLength) {
         final DownloadTask task = new DownloadTask(url, userAgent, contentDisposition, mimeType, contentLength, null);
         if (!hasStoragePermission(activity)) {
-            requestStoragePermission(activity, task);
+            requestStoragePermission(activity, webView, task);
         } else {
             MAIN_HANDLER.post(new Runnable() {
                 @Override

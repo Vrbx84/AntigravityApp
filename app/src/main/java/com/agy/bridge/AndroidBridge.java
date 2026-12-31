@@ -304,6 +304,11 @@ public final class AndroidBridge {
     }
 
     @JavascriptInterface
+    public boolean isUpdaterEnabled() {
+        return false;
+    }
+
+    @JavascriptInterface
     public String getUpdateStateJson() {
         try {
             return com.agy.update.AppUpdateManager.getInstance(appContext).getStateJson();

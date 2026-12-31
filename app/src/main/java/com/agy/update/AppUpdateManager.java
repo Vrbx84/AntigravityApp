@@ -76,7 +76,7 @@ public final class AppUpdateManager {
             }
         } catch (Throwable ignored) {
         }
-        return "2.43.4";
+        return com.agy.runtime.RuntimeConfig.CORE_VERSION;
     }
 
     public static String normalizeVersion(String raw) {

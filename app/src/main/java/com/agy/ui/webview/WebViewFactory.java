@@ -39,8 +39,10 @@ public final class WebViewFactory {
         WebSettingsFactory.configure(view);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            boolean isDevBuild = context != null && "com.agy.dev".equals(context.getPackageName());
-            WebView.setWebContentsDebuggingEnabled(isDevBuild);
+            boolean isDebuggable = context != null
+                    && context.getApplicationInfo() != null
+                    && (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+            WebView.setWebContentsDebuggingEnabled(isDebuggable);
         }
         return view;
     }

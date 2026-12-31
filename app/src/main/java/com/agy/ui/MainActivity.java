@@ -53,6 +53,7 @@ public class MainActivity extends Activity
     private static final String TAG = "MainActivity";
     private static final String ONBOARDING_PREFS = "agy_onboarding_prefs";
     private static final String KEY_BATTERY_PROMPTED = "battery_prompted";
+    private static final String KEY_STORAGE_PROMPT_DISMISSED = "storage_prompt_dismissed";
     private static final int REQUEST_STORAGE = 100;
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final int REQUEST_AUDIO_PERMISSION = 1003;
@@ -70,6 +71,7 @@ public class MainActivity extends Activity
     private boolean startupAudioPermissionRequested = false;
     private boolean storagePromptShownThisLaunch = false;
     private boolean notificationPermissionSynced = false;
+    private Boolean lastExternalStorageAccess = null;
 
     private ThemeManager themeManager;
     private OAuthManager oauthManager;
@@ -586,7 +588,29 @@ public class MainActivity extends Activity
         }
         refreshTheme();
         syncForegroundNotificationIfPermitted();
+        syncWorkspaceConfigIfStorageChanged();
         handler.postDelayed(this::requestStartupRuntimePermissionsIfNeeded, 700);
+    }
+
+    private void syncWorkspaceConfigIfStorageChanged() {
+        boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+                || android.os.Environment.isExternalStorageManager();
+        if (lastExternalStorageAccess != null && lastExternalStorageAccess.booleanValue() == granted) {
+            return;
+        }
+        boolean wasKnown = (lastExternalStorageAccess != null);
+        lastExternalStorageAccess = granted;
+        if (wasKnown && granted) {
+            requestBatteryOptimizationExemption();
+        }
+        if (webViewHost != null && webViewHost.getWebView() != null && androidBridge != null) {
+            String cfgJson = androidBridge.getConfigInternal();
+            if (cfgJson != null && cfgJson.startsWith("{")) {
+                webViewHost.getWebView().evaluateJavascript(
+                        "window.__APP_CONFIG__=Object.assign(window.__APP_CONFIG__||{}," + cfgJson + ");",
+                        null);
+            }
+        }
     }
 
     @Override
@@ -658,6 +682,11 @@ public class MainActivity extends Activity
     private void requestStoragePermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!android.os.Environment.isExternalStorageManager()) {
+                android.content.SharedPreferences prefs = getSharedPreferences(ONBOARDING_PREFS, MODE_PRIVATE);
+                if (prefs.getBoolean(KEY_STORAGE_PROMPT_DISMISSED, false)) {
+                    requestBatteryOptimizationExemption();
+                    return;
+                }
                 if (storagePromptShownThisLaunch) {
                     return;
                 }
@@ -670,6 +699,10 @@ public class MainActivity extends Activity
                             .setTitle("All Files Access")
                             .setMessage("Grant All Files Access so shared project folders in Internal storage/AntigravityProjects stay accessible.")
                             .setNegativeButton("Not Now", (d, w) -> requestBatteryOptimizationExemption())
+                            .setNeutralButton("Don't Ask", (d, w) -> {
+                                prefs.edit().putBoolean(KEY_STORAGE_PROMPT_DISMISSED, true).apply();
+                                requestBatteryOptimizationExemption();
+                            })
                             .setOnCancelListener(d -> requestBatteryOptimizationExemption())
                             .setPositiveButton("Open Settings", (d, w) -> {
                                 try {

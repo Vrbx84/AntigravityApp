@@ -420,6 +420,13 @@ public final class ByomStudioOverlay {
         retryBtn.setOnClickListener(v -> connectAndLoadStudio());
         offlinePanel.addView(retryBtn);
 
+        TextView copyLogBtn = makeBarButton("Copy byom.log", "#1C1F26", "#2B303B", "#E5E7EB");
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        copyLp.topMargin = dp(10);
+        copyLogBtn.setOnClickListener(v -> copyByomLogToClipboard());
+        offlinePanel.addView(copyLogBtn, copyLp);
+
         modalContainer.addView(offlinePanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -614,6 +621,43 @@ public final class ByomStudioOverlay {
         states.addState(new int[]{}, normal);
         tv.setBackground(states);
         return tv;
+    }
+
+    private void copyByomLogToClipboard() {
+        try {
+            java.io.File logFile = new java.io.File(appContext.getFilesDir(), "logs/byom.log");
+            String text;
+            if (!logFile.isFile() || logFile.length() == 0) {
+                text = "(logs/byom.log is empty or does not exist)";
+            } else {
+                long len = logFile.length();
+                int maxBytes = 64 * 1024;
+                long skip = Math.max(0L, len - maxBytes);
+                StringBuilder sb = new StringBuilder();
+                try (java.io.FileInputStream fis = new java.io.FileInputStream(logFile)) {
+                    if (skip > 0L) {
+                        fis.skip(skip);
+                        sb.append("... [truncated]\n");
+                    }
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(fis, java.nio.charset.StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            sb.append(com.agy.util.SecretRedactor.redact(line)).append('\n');
+                        }
+                    }
+                }
+                text = sb.toString();
+            }
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) appContext.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("BYOM Log", text));
+                Toast.makeText(appContext, "BYOM log copied (redacted)", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Throwable t) {
+            Toast.makeText(appContext, "Failed to copy byom.log: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private int dp(int value) {

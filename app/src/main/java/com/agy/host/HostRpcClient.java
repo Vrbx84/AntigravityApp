@@ -83,6 +83,7 @@ public final class HostRpcClient {
         public String coreError = null;
         public boolean coreRestarting = false;
         public int engineRssMb = 0;
+        public boolean byomReady = false;
     }
 
     public static final class PairingSnapshot {
@@ -114,6 +115,7 @@ public final class HostRpcClient {
         snap.tunnelConnecting = CoreRuntimeState.remoteTunnelConnecting;
         snap.webRtcActive = CoreRuntimeState.remoteWebRtcActive;
         snap.engineRssMb = measureCoreRssMb();
+        snap.byomReady = com.agy.core.ByomGatewaySupervisor.isPortReady();
 
         if (!snap.coreReady) {
             return snap;
