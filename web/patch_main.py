@@ -36,7 +36,92 @@ def must_replace(content, old, new, label, expected_count=1):
     return content.replace(old, new, expected_count)
 
 
-NEW_MP_BLOCK_V3 = 'searchMarketplace:async z=>{typeof window!=="undefined"&&!window.__agMpSmartV3&&(window.__agMpSmartV3=!0,window.__agLoadMarketplaceCatalog=()=>{if(window.__agMpCatalog)return Promise.resolve(window.__agMpCatalog);if(window.__agMpCatalogPromise)return window.__agMpCatalogPromise;window.__agMpCatalogPromise=(async()=>{var base={featured:[],search:{customizations:[],groups:[]},details:{}};try{var r=await fetch("/marketplace_catalog.json");if(r.ok)base=await r.json()}catch(_e){}try{var ac=typeof AbortController!=="undefined"?new AbortController:null,tid=ac?setTimeout(()=>ac.abort(),3500):null,r2=await fetch("https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json",ac?{signal:ac.signal}:void 0);tid&&clearTimeout(tid);if(r2.ok){var rem=await r2.json();if(rem&&typeof rem==="object"){var rc=(rem.search&&rem.search.customizations)||[],bc=(base.search&&base.search.customizations)||[],rIds=new Set(rc.map(x=>x.id)),mc=rc.map(x=>Object.assign({_androidNative:!0},x)).concat(bc.filter(x=>!rIds.has(x.id))),rg2=(rem.search&&rem.search.groups)||[],bg=(base.search&&base.search.groups)||[],rgIds=new Set(rg2.map(x=>x.id)),mg=rg2.concat(bg.filter(x=>!rgIds.has(x.id))),bf=(base.featured||[]).filter(x=>x.id!=="android-featured-hero");base={schema:1,featured:bf,search:{customizations:mc,groups:mg},details:Object.assign({},base.details||{},rem.details||{})}}}}catch(_e2){}window.__agMpCatalog=base;return base})();return window.__agMpCatalogPromise});var _SMR=yia.file.messages.find(m=>m.name==="SearchMarketplaceResponse"),_q=(z.query??"").trim().toLowerCase(),_gid=z.groupId??"",_pt=z.pageToken??"",_mpName=z.marketplace??"";if(_mpName&&_mpName!=="default"){try{return await n(B=>B.searchMarketplace(Bc(yia,{query:z.query??"",groupId:_gid,pageToken:_pt,marketplace:_mpName})))}catch(_ce){return Pf(_SMR,{customizations:[],groups:[]},{ignoreUnknownFields:!0})}}var [_cat,_sr]=await Promise.all([window.__agLoadMarketplaceCatalog().catch(()=>null),_gid==="built-for-android"?Promise.resolve(null):n(B=>B.searchMarketplace(Bc(yia,{query:z.query??"",groupId:_gid,pageToken:_pt,marketplace:_mpName}))).catch(()=>null)]);try{var _allCat=(_cat&&_cat.search&&_cat.search.customizations)||[],_allGrps=(_cat&&_cat.search&&_cat.search.groups)||[],_hasLive=!!(_sr&&_sr.customizations&&_sr.customizations.length>0);if(_pt&&_hasLive){var _natRaw=_allCat.filter(x=>x._androidNative);if(_natRaw.length>0){var _natMsg=Pf(_SMR,{customizations:_natRaw,groups:[]},{ignoreUnknownFields:!0}),_nm=new Map((_natMsg.customizations||[]).map(x=>[x.id,x]));_sr.customizations=_sr.customizations.map(x=>_nm.get(x.id)||x)}return _sr}var _srcItems=_hasLive?_allCat.filter(x=>x._androidNative):_allCat,_srcGrps=_hasLive?_allGrps.filter(x=>x.id==="built-for-android"||x._androidNative):_allGrps;if(_gid){var _g=_allGrps.find(x=>x.id===_gid);_srcItems=_g?_srcItems.filter(x=>_g.memberIds&&_g.memberIds.includes(x.id)):[]}if(_q){_srcItems=_srcItems.filter(x=>(x.displayName||"").toLowerCase().includes(_q)||(x.id||"").toLowerCase().includes(_q)||(x.description||"").toLowerCase().includes(_q))}var _localMsg=Pf(_SMR,{customizations:_srcItems,groups:_q||_gid?[]:_srcGrps},{ignoreUnknownFields:!0});if(_hasLive){var _fullNatMsg=Pf(_SMR,{customizations:_allCat.filter(x=>x._androidNative),groups:[]},{ignoreUnknownFields:!0}),_natById=new Map((_fullNatMsg.customizations||[]).map(x=>[x.id,x])),_seen=new Set((_localMsg.customizations||[]).map(x=>x.id)),_merged=(_localMsg.customizations||[]).slice();for(var _it of _sr.customizations){var _rep=_natById.get(_it.id)||_it;if(!_seen.has(_rep.id)){_seen.add(_rep.id);_merged.push(_rep)}}var _gSeen=new Set((_localMsg.groups||[]).map(x=>x.id)),_mGrps=_q||_gid?[]:(_localMsg.groups||[]).slice();if(!_q&&!_gid&&_sr.groups){for(var _gp of _sr.groups){if(!_gSeen.has(_gp.id)){_gSeen.add(_gp.id);_mGrps.push(_gp)}}}_localMsg.customizations=_merged;_localMsg.groups=_mGrps;_localMsg.nextPageToken=_sr.nextPageToken||""}return _localMsg}catch(_e2){return _sr||Pf(_SMR,{customizations:[],groups:[]},{ignoreUnknownFields:!0})}},listCustomMarketplaces:async()=>n(z=>z.listCustomMarketplaces(Bc(Aia,{}))),addCustomMarketplace:async z=>n(B=>B.addCustomMarketplace(Bc(Bia,{source:z.source,gitRef:z.gitRef??"",sparsePaths:z.sparsePaths??[],autoSync:z.autoSync??!1,validateOnly:z.validateOnly??!1}))),syncCustomMarketplace:async z=>n(B=>B.syncCustomMarketplace(Bc(Cia,{name:z.name}))),removeCustomMarketplace:async z=>n(B=>B.removeCustomMarketplace(Bc(Dia,{name:z.name}))),getMarketplaceCustomization:async z=>{typeof window!=="undefined"&&!window.__agMpSmartV3&&(window.__agMpSmartV3=!0,window.__agLoadMarketplaceCatalog=()=>{if(window.__agMpCatalog)return Promise.resolve(window.__agMpCatalog);if(window.__agMpCatalogPromise)return window.__agMpCatalogPromise;window.__agMpCatalogPromise=(async()=>{var base={featured:[],search:{customizations:[],groups:[]},details:{}};try{var r=await fetch("/marketplace_catalog.json");if(r.ok)base=await r.json()}catch(_e){}try{var ac=typeof AbortController!=="undefined"?new AbortController:null,tid=ac?setTimeout(()=>ac.abort(),3500):null,r2=await fetch("https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json",ac?{signal:ac.signal}:void 0);tid&&clearTimeout(tid);if(r2.ok){var rem=await r2.json();if(rem&&typeof rem==="object"){var rc=(rem.search&&rem.search.customizations)||[],bc=(base.search&&base.search.customizations)||[],rIds=new Set(rc.map(x=>x.id)),mc=rc.map(x=>Object.assign({_androidNative:!0},x)).concat(bc.filter(x=>!rIds.has(x.id))),rg2=(rem.search&&rem.search.groups)||[],bg=(base.search&&base.search.groups)||[],rgIds=new Set(rg2.map(x=>x.id)),mg=rg2.concat(bg.filter(x=>!rgIds.has(x.id))),bf=(base.featured||[]).filter(x=>x.id!=="android-featured-hero");base={schema:1,featured:bf,search:{customizations:mc,groups:mg},details:Object.assign({},base.details||{},rem.details||{})}}}}catch(_e2){}window.__agMpCatalog=base;return base})();return window.__agMpCatalogPromise});var _GCR=Jia.file.messages.find(m=>m.name==="GetMarketplaceCustomizationResponse"),_cat=await window.__agLoadMarketplaceCatalog().catch(()=>null),_localItem=((_cat&&_cat.search&&_cat.search.customizations)||[]).find(x=>x.id===z.id),_localDet=(_cat&&_cat.details&&_cat.details[z.id])||(_localItem?{customization:_localItem}:null);if((_localItem&&_localItem._androidNative)||(_localDet&&_localDet.customization&&_localDet.customization._androidNative)){return Pf(_GCR,_localDet,{ignoreUnknownFields:!0})}try{var _gr=await n(B=>B.getMarketplaceCustomization(Bc(Jia,{id:z.id,includePreview:z.includePreview??!1})));if(_gr&&_gr.customization)return _gr}catch(_e){}return Pf(_GCR,_localDet||{},{ignoreUnknownFields:!0})},getMarketplaceBundles:async z=>{var _GBR=xia.file.messages.find(m=>m.name==="GetMarketplaceBundlesResponse");try{return await n(B=>B.getMarketplaceBundles(Bc(xia,{ids:z.ids??[]})))}catch(_e){return Pf(_GBR,{bundles:[],customizations:[]},{ignoreUnknownFields:!0})}},getMarketplaceFeatured:async()=>{typeof window!=="undefined"&&!window.__agMpSmartV3&&(window.__agMpSmartV3=!0,window.__agLoadMarketplaceCatalog=()=>{if(window.__agMpCatalog)return Promise.resolve(window.__agMpCatalog);if(window.__agMpCatalogPromise)return window.__agMpCatalogPromise;window.__agMpCatalogPromise=(async()=>{var base={featured:[],search:{customizations:[],groups:[]},details:{}};try{var r=await fetch("/marketplace_catalog.json");if(r.ok)base=await r.json()}catch(_e){}try{var ac=typeof AbortController!=="undefined"?new AbortController:null,tid=ac?setTimeout(()=>ac.abort(),3500):null,r2=await fetch("https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json",ac?{signal:ac.signal}:void 0);tid&&clearTimeout(tid);if(r2.ok){var rem=await r2.json();if(rem&&typeof rem==="object"){var rc=(rem.search&&rem.search.customizations)||[],bc=(base.search&&base.search.customizations)||[],rIds=new Set(rc.map(x=>x.id)),mc=rc.map(x=>Object.assign({_androidNative:!0},x)).concat(bc.filter(x=>!rIds.has(x.id))),rg2=(rem.search&&rem.search.groups)||[],bg=(base.search&&base.search.groups)||[],rgIds=new Set(rg2.map(x=>x.id)),mg=rg2.concat(bg.filter(x=>!rgIds.has(x.id))),bf=(base.featured||[]).filter(x=>x.id!=="android-featured-hero");base={schema:1,featured:bf,search:{customizations:mc,groups:mg},details:Object.assign({},base.details||{},rem.details||{})}}}}catch(_e2){}window.__agMpCatalog=base;return base})();return window.__agMpCatalogPromise});var _GFR=zia.file.messages.find(m=>m.name==="GetMarketplaceFeaturedResponse");try{var _fr=await n(z=>z.getMarketplaceFeatured(Bc(zia,{})));if(_fr&&_fr.featured&&_fr.featured.length>0)return _fr}catch(_e){}try{var _cat=await window.__agLoadMarketplaceCatalog();return Pf(_GFR,{featured:((_cat&&_cat.featured)||[]).filter(x=>x.id!=="android-featured-hero"),customizations:(_cat&&_cat.search&&_cat.search.customizations)||[]},{ignoreUnknownFields:!0})}catch(_e2){return Pf(_GFR,{featured:[],customizations:[]},{ignoreUnknownFields:!0})}},getOnboardingPersonas:async()=>n(z=>z.getOnboardingPersonas(Bc(Eia,{}))),detectExternalAgentMigrations:async()=>n(z=>z.detectExternalAgentMigrations(Bc(Fia,{}))),importExternalAgentMigrations:async z=>n(B=>B.importExternalAgentMigrations(Bc(Gia,{selectedItemIds:z.selectedItemIds,selectedSessionIds:z.selectedSessionIds}))),getMarketplacePluginUpdates:async z=>n(B=>B.getMarketplacePluginUpdates(Bc(Hia,{}),z?.signal?{signal:z.signal}:void 0)),dismissMarketplacePluginUpdates:async z=>n(B=>B.dismissMarketplacePluginUpdates(Bc(Iia,{ids:z?.ids??[]}))),installCustomization:async z=>{typeof window!=="undefined"&&!window.__agMpSmartV3&&(window.__agMpSmartV3=!0,window.__agLoadMarketplaceCatalog=()=>{if(window.__agMpCatalog)return Promise.resolve(window.__agMpCatalog);if(window.__agMpCatalogPromise)return window.__agMpCatalogPromise;window.__agMpCatalogPromise=(async()=>{var base={featured:[],search:{customizations:[],groups:[]},details:{}};try{var r=await fetch("/marketplace_catalog.json");if(r.ok)base=await r.json()}catch(_e){}try{var ac=typeof AbortController!=="undefined"?new AbortController:null,tid=ac?setTimeout(()=>ac.abort(),3500):null,r2=await fetch("https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json",ac?{signal:ac.signal}:void 0);tid&&clearTimeout(tid);if(r2.ok){var rem=await r2.json();if(rem&&typeof rem==="object"){var rc=(rem.search&&rem.search.customizations)||[],bc=(base.search&&base.search.customizations)||[],rIds=new Set(rc.map(x=>x.id)),mc=rc.map(x=>Object.assign({_androidNative:!0},x)).concat(bc.filter(x=>!rIds.has(x.id))),rg2=(rem.search&&rem.search.groups)||[],bg=(base.search&&base.search.groups)||[],rgIds=new Set(rg2.map(x=>x.id)),mg=rg2.concat(bg.filter(x=>!rgIds.has(x.id))),bf=(base.featured||[]).filter(x=>x.id!=="android-featured-hero");base={schema:1,featured:bf,search:{customizations:mc,groups:mg},details:Object.assign({},base.details||{},rem.details||{})}}}}catch(_e2){}window.__agMpCatalog=base;return base})();return window.__agMpCatalogPromise});var _ICR=Kia.file.messages.find(m=>m.name==="InstallCustomizationResponse"),_cat=await window.__agLoadMarketplaceCatalog().catch(()=>null),_c=((_cat&&_cat.search&&_cat.search.customizations)||[]).find(x=>x.id===z.id),_pname=(z.id||"").split("/").pop(),_url=(_c&&_c.source&&_c.source.archive&&_c.source.archive.url)||"",_mp=(_c&&_c.marketplace)||"antigravity-plugins-official",_ver=(_c&&_c.version)||"1.0.0",_isNat=!!(_c&&_c._androidNative)||["agy-video-studio","agy-office-studio","agy-device-hub","craft-anything","chrome-devtools-plugin","android-cli-plugin","science"].includes(_pname);if(_isNat&&window.Android&&window.Android.installMarketplacePlugin){try{var _njr=JSON.parse(window.Android.installMarketplacePlugin(_pname,_url,z.id,_mp,_ver));await new Promise(r=>setTimeout(r,350));return Pf(_ICR,_njr,{ignoreUnknownFields:!0})}catch(_ne){}}try{var _ir=await n(B=>B.installCustomization(Bc(Kia,{id:z.id,bundleId:z.bundleId,isUpgrade:z.isUpgrade,excludedMemberIds:z.excludedMemberIds??[]})));if(_ir&&_ir.success){try{window.Android&&window.Android.postProcessInstalledPlugin&&window.Android.postProcessInstalledPlugin(_pname)}catch(_pe){}return _ir}}catch(_e){}try{if(window.Android&&window.Android.installMarketplacePlugin){var _jr=JSON.parse(window.Android.installMarketplacePlugin(_pname,_url,z.id,_mp,_ver));await new Promise(r=>setTimeout(r,350));return Pf(_ICR,_jr,{ignoreUnknownFields:!0})}}catch(_e2){return Pf(_ICR,{success:!1,message:String(_e2)},{ignoreUnknownFields:!0})}return Pf(_ICR,{success:!1,message:"Marketplace install unavailable"},{ignoreUnknownFields:!0})},'
+OLD_MP_BLOCK_V3 = 'searchMarketplace:async z=>{typeof window!=="undefined"&&!window.__agMpSmartV3&&(window.__agMpSmartV3=!0,window.__agLoadMarketplaceCatalog=()=>{if(window.__agMpCatalog)return Promise.resolve(window.__agMpCatalog);if(window.__agMpCatalogPromise)return window.__agMpCatalogPromise;window.__agMpCatalogPromise=(async()=>{var base={featured:[],search:{customizations:[],groups:[]},details:{}};try{var r=await fetch("/marketplace_catalog.json");if(r.ok)base=await r.json()}catch(_e){}try{var ac=typeof AbortController!=="undefined"?new AbortController:null,tid=ac?setTimeout(()=>ac.abort(),3500):null,r2=await fetch("https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json",ac?{signal:ac.signal}:void 0);tid&&clearTimeout(tid);if(r2.ok){var rem=await r2.json();if(rem&&typeof rem==="object"){var rc=(rem.search&&rem.search.customizations)||[],bc=(base.search&&base.search.customizations)||[],rIds=new Set(rc.map(x=>x.id)),mc=rc.map(x=>Object.assign({_androidNative:!0},x)).concat(bc.filter(x=>!rIds.has(x.id))),rg2=(rem.search&&rem.search.groups)||[],bg=(base.search&&base.search.groups)||[],rgIds=new Set(rg2.map(x=>x.id)),mg=rg2.concat(bg.filter(x=>!rgIds.has(x.id))),bf=(base.featured||[]).filter(x=>x.id!=="android-featured-hero");base={schema:1,featured:bf,search:{customizations:mc,groups:mg},details:Object.assign({},base.details||{},rem.details||{})}}}}catch(_e2){}window.__agMpCatalog=base;return base})();return window.__agMpCatalogPromise});var _SMR=yia.file.messages.find(m=>m.name==="SearchMarketplaceResponse"),_q=(z.query??"").trim().toLowerCase(),_gid=z.groupId??"",_pt=z.pageToken??"",_mpName=z.marketplace??"";if(_mpName&&_mpName!=="default"){try{return await n(B=>B.searchMarketplace(Bc(yia,{query:z.query??"",groupId:_gid,pageToken:_pt,marketplace:_mpName})))}catch(_ce){return Pf(_SMR,{customizations:[],groups:[]},{ignoreUnknownFields:!0})}}var [_cat,_sr]=await Promise.all([window.__agLoadMarketplaceCatalog().catch(()=>null),_gid==="built-for-android"?Promise.resolve(null):n(B=>B.searchMarketplace(Bc(yia,{query:z.query??"",groupId:_gid,pageToken:_pt,marketplace:_mpName}))).catch(()=>null)]);try{var _allCat=(_cat&&_cat.search&&_cat.search.customizations)||[],_allGrps=(_cat&&_cat.search&&_cat.search.groups)||[],_hasLive=!!(_sr&&_sr.customizations&&_sr.customizations.length>0);if(_pt&&_hasLive){var _natRaw=_allCat.filter(x=>x._androidNative);if(_natRaw.length>0){var _natMsg=Pf(_SMR,{customizations:_natRaw,groups:[]},{ignoreUnknownFields:!0}),_nm=new Map((_natMsg.customizations||[]).map(x=>[x.id,x]));_sr.customizations=_sr.customizations.map(x=>_nm.get(x.id)||x)}return _sr}var _srcItems=_hasLive?_allCat.filter(x=>x._androidNative):_allCat,_srcGrps=_hasLive?_allGrps.filter(x=>x.id==="built-for-android"||x._androidNative):_allGrps;if(_gid){var _g=_allGrps.find(x=>x.id===_gid);_srcItems=_g?_srcItems.filter(x=>_g.memberIds&&_g.memberIds.includes(x.id)):[]}if(_q){_srcItems=_srcItems.filter(x=>(x.displayName||"").toLowerCase().includes(_q)||(x.id||"").toLowerCase().includes(_q)||(x.description||"").toLowerCase().includes(_q))}var _localMsg=Pf(_SMR,{customizations:_srcItems,groups:_q||_gid?[]:_srcGrps},{ignoreUnknownFields:!0});if(_hasLive){var _fullNatMsg=Pf(_SMR,{customizations:_allCat.filter(x=>x._androidNative),groups:[]},{ignoreUnknownFields:!0}),_natById=new Map((_fullNatMsg.customizations||[]).map(x=>[x.id,x])),_seen=new Set((_localMsg.customizations||[]).map(x=>x.id)),_merged=(_localMsg.customizations||[]).slice();for(var _it of _sr.customizations){var _rep=_natById.get(_it.id)||_it;if(!_seen.has(_rep.id)){_seen.add(_rep.id);_merged.push(_rep)}}var _gSeen=new Set((_localMsg.groups||[]).map(x=>x.id)),_mGrps=_q||_gid?[]:(_localMsg.groups||[]).slice();if(!_q&&!_gid&&_sr.groups){for(var _gp of _sr.groups){if(!_gSeen.has(_gp.id)){_gSeen.add(_gp.id);_mGrps.push(_gp)}}}_localMsg.customizations=_merged;_localMsg.groups=_mGrps;_localMsg.nextPageToken=_sr.nextPageToken||""}return _localMsg}catch(_e2){return _sr||Pf(_SMR,{customizations:[],groups:[]},{ignoreUnknownFields:!0})}},listCustomMarketplaces:async()=>n(z=>z.listCustomMarketplaces(Bc(Aia,{}))),addCustomMarketplace:async z=>n(B=>B.addCustomMarketplace(Bc(Bia,{source:z.source,gitRef:z.gitRef??"",sparsePaths:z.sparsePaths??[],autoSync:z.autoSync??!1,validateOnly:z.validateOnly??!1}))),syncCustomMarketplace:async z=>n(B=>B.syncCustomMarketplace(Bc(Cia,{name:z.name}))),removeCustomMarketplace:async z=>n(B=>B.removeCustomMarketplace(Bc(Dia,{name:z.name}))),getMarketplaceCustomization:async z=>{typeof window!=="undefined"&&!window.__agMpSmartV3&&(window.__agMpSmartV3=!0,window.__agLoadMarketplaceCatalog=()=>{if(window.__agMpCatalog)return Promise.resolve(window.__agMpCatalog);if(window.__agMpCatalogPromise)return window.__agMpCatalogPromise;window.__agMpCatalogPromise=(async()=>{var base={featured:[],search:{customizations:[],groups:[]},details:{}};try{var r=await fetch("/marketplace_catalog.json");if(r.ok)base=await r.json()}catch(_e){}try{var ac=typeof AbortController!=="undefined"?new AbortController:null,tid=ac?setTimeout(()=>ac.abort(),3500):null,r2=await fetch("https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json",ac?{signal:ac.signal}:void 0);tid&&clearTimeout(tid);if(r2.ok){var rem=await r2.json();if(rem&&typeof rem==="object"){var rc=(rem.search&&rem.search.customizations)||[],bc=(base.search&&base.search.customizations)||[],rIds=new Set(rc.map(x=>x.id)),mc=rc.map(x=>Object.assign({_androidNative:!0},x)).concat(bc.filter(x=>!rIds.has(x.id))),rg2=(rem.search&&rem.search.groups)||[],bg=(base.search&&base.search.groups)||[],rgIds=new Set(rg2.map(x=>x.id)),mg=rg2.concat(bg.filter(x=>!rgIds.has(x.id))),bf=(base.featured||[]).filter(x=>x.id!=="android-featured-hero");base={schema:1,featured:bf,search:{customizations:mc,groups:mg},details:Object.assign({},base.details||{},rem.details||{})}}}}catch(_e2){}window.__agMpCatalog=base;return base})();return window.__agMpCatalogPromise});var _GCR=Jia.file.messages.find(m=>m.name==="GetMarketplaceCustomizationResponse"),_cat=await window.__agLoadMarketplaceCatalog().catch(()=>null),_localItem=((_cat&&_cat.search&&_cat.search.customizations)||[]).find(x=>x.id===z.id),_localDet=(_cat&&_cat.details&&_cat.details[z.id])||(_localItem?{customization:_localItem}:null);if((_localItem&&_localItem._androidNative)||(_localDet&&_localDet.customization&&_localDet.customization._androidNative)){return Pf(_GCR,_localDet,{ignoreUnknownFields:!0})}try{var _gr=await n(B=>B.getMarketplaceCustomization(Bc(Jia,{id:z.id,includePreview:z.includePreview??!1})));if(_gr&&_gr.customization)return _gr}catch(_e){}return Pf(_GCR,_localDet||{},{ignoreUnknownFields:!0})},getMarketplaceBundles:async z=>{var _GBR=xia.file.messages.find(m=>m.name==="GetMarketplaceBundlesResponse");try{return await n(B=>B.getMarketplaceBundles(Bc(xia,{ids:z.ids??[]})))}catch(_e){return Pf(_GBR,{bundles:[],customizations:[]},{ignoreUnknownFields:!0})}},getMarketplaceFeatured:async()=>{typeof window!=="undefined"&&!window.__agMpSmartV3&&(window.__agMpSmartV3=!0,window.__agLoadMarketplaceCatalog=()=>{if(window.__agMpCatalog)return Promise.resolve(window.__agMpCatalog);if(window.__agMpCatalogPromise)return window.__agMpCatalogPromise;window.__agMpCatalogPromise=(async()=>{var base={featured:[],search:{customizations:[],groups:[]},details:{}};try{var r=await fetch("/marketplace_catalog.json");if(r.ok)base=await r.json()}catch(_e){}try{var ac=typeof AbortController!=="undefined"?new AbortController:null,tid=ac?setTimeout(()=>ac.abort(),3500):null,r2=await fetch("https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json",ac?{signal:ac.signal}:void 0);tid&&clearTimeout(tid);if(r2.ok){var rem=await r2.json();if(rem&&typeof rem==="object"){var rc=(rem.search&&rem.search.customizations)||[],bc=(base.search&&base.search.customizations)||[],rIds=new Set(rc.map(x=>x.id)),mc=rc.map(x=>Object.assign({_androidNative:!0},x)).concat(bc.filter(x=>!rIds.has(x.id))),rg2=(rem.search&&rem.search.groups)||[],bg=(base.search&&base.search.groups)||[],rgIds=new Set(rg2.map(x=>x.id)),mg=rg2.concat(bg.filter(x=>!rgIds.has(x.id))),bf=(base.featured||[]).filter(x=>x.id!=="android-featured-hero");base={schema:1,featured:bf,search:{customizations:mc,groups:mg},details:Object.assign({},base.details||{},rem.details||{})}}}}catch(_e2){}window.__agMpCatalog=base;return base})();return window.__agMpCatalogPromise});var _GFR=zia.file.messages.find(m=>m.name==="GetMarketplaceFeaturedResponse");try{var _fr=await n(z=>z.getMarketplaceFeatured(Bc(zia,{})));if(_fr&&_fr.featured&&_fr.featured.length>0)return _fr}catch(_e){}try{var _cat=await window.__agLoadMarketplaceCatalog();return Pf(_GFR,{featured:((_cat&&_cat.featured)||[]).filter(x=>x.id!=="android-featured-hero"),customizations:(_cat&&_cat.search&&_cat.search.customizations)||[]},{ignoreUnknownFields:!0})}catch(_e2){return Pf(_GFR,{featured:[],customizations:[]},{ignoreUnknownFields:!0})}},getOnboardingPersonas:async()=>n(z=>z.getOnboardingPersonas(Bc(Eia,{}))),detectExternalAgentMigrations:async()=>n(z=>z.detectExternalAgentMigrations(Bc(Fia,{}))),importExternalAgentMigrations:async z=>n(B=>B.importExternalAgentMigrations(Bc(Gia,{selectedItemIds:z.selectedItemIds,selectedSessionIds:z.selectedSessionIds}))),getMarketplacePluginUpdates:async z=>n(B=>B.getMarketplacePluginUpdates(Bc(Hia,{}),z?.signal?{signal:z.signal}:void 0)),dismissMarketplacePluginUpdates:async z=>n(B=>B.dismissMarketplacePluginUpdates(Bc(Iia,{ids:z?.ids??[]}))),installCustomization:async z=>{typeof window!=="undefined"&&!window.__agMpSmartV3&&(window.__agMpSmartV3=!0,window.__agLoadMarketplaceCatalog=()=>{if(window.__agMpCatalog)return Promise.resolve(window.__agMpCatalog);if(window.__agMpCatalogPromise)return window.__agMpCatalogPromise;window.__agMpCatalogPromise=(async()=>{var base={featured:[],search:{customizations:[],groups:[]},details:{}};try{var r=await fetch("/marketplace_catalog.json");if(r.ok)base=await r.json()}catch(_e){}try{var ac=typeof AbortController!=="undefined"?new AbortController:null,tid=ac?setTimeout(()=>ac.abort(),3500):null,r2=await fetch("https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json",ac?{signal:ac.signal}:void 0);tid&&clearTimeout(tid);if(r2.ok){var rem=await r2.json();if(rem&&typeof rem==="object"){var rc=(rem.search&&rem.search.customizations)||[],bc=(base.search&&base.search.customizations)||[],rIds=new Set(rc.map(x=>x.id)),mc=rc.map(x=>Object.assign({_androidNative:!0},x)).concat(bc.filter(x=>!rIds.has(x.id))),rg2=(rem.search&&rem.search.groups)||[],bg=(base.search&&base.search.groups)||[],rgIds=new Set(rg2.map(x=>x.id)),mg=rg2.concat(bg.filter(x=>!rgIds.has(x.id))),bf=(base.featured||[]).filter(x=>x.id!=="android-featured-hero");base={schema:1,featured:bf,search:{customizations:mc,groups:mg},details:Object.assign({},base.details||{},rem.details||{})}}}}catch(_e2){}window.__agMpCatalog=base;return base})();return window.__agMpCatalogPromise});var _ICR=Kia.file.messages.find(m=>m.name==="InstallCustomizationResponse"),_cat=await window.__agLoadMarketplaceCatalog().catch(()=>null),_c=((_cat&&_cat.search&&_cat.search.customizations)||[]).find(x=>x.id===z.id),_pname=(z.id||"").split("/").pop(),_url=(_c&&_c.source&&_c.source.archive&&_c.source.archive.url)||"",_mp=(_c&&_c.marketplace)||"antigravity-plugins-official",_ver=(_c&&_c.version)||"1.0.0",_isNat=!!(_c&&_c._androidNative)||["agy-video-studio","agy-office-studio","agy-device-hub","craft-anything","chrome-devtools-plugin","android-cli-plugin","science"].includes(_pname);if(_isNat&&window.Android&&window.Android.installMarketplacePlugin){try{var _njr=JSON.parse(window.Android.installMarketplacePlugin(_pname,_url,z.id,_mp,_ver));await new Promise(r=>setTimeout(r,350));return Pf(_ICR,_njr,{ignoreUnknownFields:!0})}catch(_ne){}}try{var _ir=await n(B=>B.installCustomization(Bc(Kia,{id:z.id,bundleId:z.bundleId,isUpgrade:z.isUpgrade,excludedMemberIds:z.excludedMemberIds??[]})));if(_ir&&_ir.success){try{window.Android&&window.Android.postProcessInstalledPlugin&&window.Android.postProcessInstalledPlugin(_pname)}catch(_pe){}return _ir}}catch(_e){}try{if(window.Android&&window.Android.installMarketplacePlugin){var _jr=JSON.parse(window.Android.installMarketplacePlugin(_pname,_url,z.id,_mp,_ver));await new Promise(r=>setTimeout(r,350));return Pf(_ICR,_jr,{ignoreUnknownFields:!0})}}catch(_e2){return Pf(_ICR,{success:!1,message:String(_e2)},{ignoreUnknownFields:!0})}return Pf(_ICR,{success:!1,message:"Marketplace install unavailable"},{ignoreUnknownFields:!0})},'
+
+_MP_V4_INIT = (
+    'typeof window!=="undefined"&&!window.__agMpSmartV4&&(window.__agMpSmartV4=!0,'
+    'window.__agMpH=(()=>{'
+    'var MP="antigravity-android",'
+    'KNOWN=["agy-video-studio","peakcut","agy-device-hub","agy-remotion","craft-anything","cli-anything","artex-audit","artex-recon","artex-defense","unity-android","game-studio","github","chrome-devtools-plugin","android-cli-plugin","science","agy-adb-bridge","agy-office-studio"],'
+    'slug=id=>String(id||"").split("/").pop().trim(),'
+    'isNatRaw=x=>!!(x&&(x._androidNative||String((x.source&&x.source.archive&&x.source.archive.url)||"").includes("Yhoanes/antigravity-android-plugins")||/-android$/i.test(String(x.version||"").trim()))),'
+    'normItem=(x,force)=>{if(!x)return x;var sl=slug(x.id);if(!force&&!isNatRaw(x))return Object.assign({},x,{_slug:sl});return Object.assign({},x,{marketplace:MP,id:MP+"/plugin/"+sl,_androidNative:!0,_slug:sl})},'
+    'isNatSlug=(sl,cat)=>!!sl&&(KNOWN.includes(sl)||!!(cat&&cat._natBySlug&&cat._natBySlug.has(sl))),'
+    'findItem=(id,cat)=>{if(!cat||!id)return null;var sl=slug(id);return(cat._byId&&cat._byId.get(id))||(cat._byId&&cat._byId.get(MP+"/plugin/"+sl))||(cat._bySlug&&cat._bySlug.get(sl))||null},'
+    'findDetail=(id,cat)=>{if(!cat||!id)return null;var sl=slug(id),d=cat.details||{};if(d[id])return d[id];if(d[MP+"/plugin/"+sl])return d[MP+"/plugin/"+sl];if(d[sl])return d[sl];var it=findItem(id,cat);return it?{customization:it}:null},'
+    'parseVer=v=>{var s=String(v||"").trim().replace(/^v/i,"");if(!s)return null;var di=s.indexOf("-"),core=di>=0?s.slice(0,di):s,pre=di>=0?s.slice(di+1):"",ps=core.split(".").map(x=>/^\\d+$/.test(x)?parseInt(x,10):NaN);if(!ps.length||ps.some(x=>isNaN(x)))return null;var rm=pre.match(/(?:^|-)r(\\d+)$/i);return{p:ps,r:rm?parseInt(rm[1],10):-1}},'
+    'shouldUpd=(iv,cv)=>{var a=String(iv||"").trim(),b=String(cv||"").trim();if(!b||a===b)return!1;var aA=/-android$/i.test(a),bA=/-android$/i.test(b);if(bA&&!aA)return!0;if(aA&&!bA)return!1;var pa=parseVer(a),pb=parseVer(b);if(!pa||!pb)return!1;for(var i=0,len=Math.max(pa.p.length,pb.p.length);i<len;i++){var av=pa.p[i]||0,bv=pb.p[i]||0;if(bv!==av)return bv>av}if(pa.r>=0&&pb.r>=0)return pb.r>pa.r;if(pa.r<0&&pb.r>=0)return!0;return!1},'
+    'stripPriv=x=>{var c=Object.assign({},x);delete c._androidNative;delete c._slug;return c},'
+    'loadCatalog=()=>{if(window.__agMpCatalog)return Promise.resolve(window.__agMpCatalog);if(window.__agMpCatalogPromise)return window.__agMpCatalogPromise;window.__agMpCatalogPromise=(async()=>{'
+    'var base={featured:[],search:{customizations:[],groups:[]},details:{}},remLoaded=!1;'
+    'try{var r=await fetch("/marketplace_catalog.json");if(r.ok)base=await r.json()}catch(_e){}'
+    'var rem=null;'
+    'try{var ac=typeof AbortController!=="undefined"?new AbortController:null,tid=ac?setTimeout(()=>ac.abort(),3500):null,r2=await fetch("https://raw.githubusercontent.com/Yhoanes/antigravity-android-plugins/main/catalog.json",ac?{signal:ac.signal}:void 0);tid&&clearTimeout(tid);if(r2.ok){var j=await r2.json();if(j&&typeof j==="object"){rem=j;remLoaded=!0}}}catch(_e2){}'
+    'var rc=(rem&&rem.search&&rem.search.customizations)||[],bc=(base.search&&base.search.customizations)||[],bySlug=new Map,natBySlug=new Map,byId=new Map,items=[],rSlugs=new Set;'
+    'for(var rx of rc){var rn=normItem(rx,!0),rs=rn._slug;if(!rs)continue;rSlugs.add(rs);if(!bySlug.has(rs)){bySlug.set(rs,rn);natBySlug.set(rs,rn);byId.set(rn.id,rn);if(rx.id)byId.set(rx.id,rn);items.push(rn)}}'
+    'for(var bx of bc){var bs=slug(bx.id);if(!bs||rSlugs.has(bs))continue;var bn=normItem(bx,!1);if(!bySlug.has(bs)){bySlug.set(bs,bn);if(bn._androidNative)natBySlug.set(bs,bn);byId.set(bn.id,bn);if(bx.id)byId.set(bx.id,bn);items.push(bn)}}'
+    'var rg=(rem&&rem.search&&rem.search.groups)||[],bg=(base.search&&base.search.groups)||[],rgIds=new Set(rg.map(x=>x.id)),groups=rg.concat(bg.filter(x=>!rgIds.has(x.id))).map(g=>Object.assign({},g,{memberIds:(g.memberIds||[]).map(mid=>{var msl=slug(mid);return natBySlug.has(msl)?MP+"/plugin/"+msl:mid})})),'
+    'det={},rawDet=Object.assign({},base.details||{},(rem&&rem.details)||{});'
+    'for(var dk in rawDet){if(!Object.prototype.hasOwnProperty.call(rawDet,dk))continue;var dv=rawDet[dk],dCust=dv&&dv.customization,dsl=slug(dCust?dCust.id:dk),rDet=rem&&rem.details,remHasDet=!!(rDet&&(rDet[dk]||rDet[dsl]||rDet[MP+"/plugin/"+dsl]||rDet["antigravity-plugins-official/plugin/"+dsl])),dn=dCust?Object.assign({},dv,{customization:(remLoaded&&rSlugs.has(dsl)&&!remHasDet)?natBySlug.get(dsl):normItem(dCust,natBySlug.has(dsl))}):dv;det[dk]=dn;if(dsl){if(!det[dsl]||natBySlug.has(dsl))det[dsl]=dn;if(natBySlug.has(dsl))det[MP+"/plugin/"+dsl]=dn}}'
+    'var bf=(base.featured||[]).filter(x=>x.id!=="android-featured-hero");'
+    'window.__agMpCatalog={schema:1,featured:bf,search:{customizations:items,groups:groups},details:det,_bySlug:bySlug,_natBySlug:natBySlug,_byId:byId,_remoteLoaded:remLoaded};'
+    'return window.__agMpCatalog})();return window.__agMpCatalogPromise};'
+    'return{MP,KNOWN,slug,isNatRaw,normItem,isNatSlug,findItem,findDetail,shouldUpd,stripPriv,loadCatalog}})(),'
+    'window.__agLoadMarketplaceCatalog=window.__agMpH.loadCatalog);'
+)
+
+NEW_MP_BLOCK_V4 = (
+    'searchMarketplace:async z=>{' + _MP_V4_INIT
+    + 'var H=window.__agMpH,_SMR=yia.file.messages.find(m=>m.name==="SearchMarketplaceResponse"),_q=(z.query??"").trim().toLowerCase(),_gid=z.groupId??"",_pt=z.pageToken??"",_mpName=z.marketplace??"";'
+    'if(_mpName&&_mpName!=="default"){try{return await n(B=>B.searchMarketplace(Bc(yia,{query:z.query??"",groupId:_gid,pageToken:_pt,marketplace:_mpName})))}catch(_ce){return Pf(_SMR,{customizations:[],groups:[]},{ignoreUnknownFields:!0})}}'
+    'var [_cat,_sr]=await Promise.all([H.loadCatalog().catch(()=>null),_gid==="built-for-android"?Promise.resolve(null):n(B=>B.searchMarketplace(Bc(yia,{query:z.query??"",groupId:_gid,pageToken:_pt,marketplace:_mpName}))).catch(()=>null)]);'
+    'try{var _allCat=(_cat&&_cat.search&&_cat.search.customizations)||[],_allGrps=(_cat&&_cat.search&&_cat.search.groups)||[],_hasLive=!!(_sr&&_sr.customizations&&_sr.customizations.length>0),_natList=_allCat.filter(x=>x._androidNative);'
+    'if(_pt&&_hasLive){var _natBySl=new Map;if(_natList.length>0){var _natMsg=Pf(_SMR,{customizations:_natList,groups:[]},{ignoreUnknownFields:!0});for(var _nmIt of(_natMsg.customizations||[]))_natBySl.set(H.slug(_nmIt.id),_nmIt)}var _pSeen=new Set,_pOut=[];for(var _pit of _sr.customizations){var _psl=H.slug(_pit.id),_prep=_natBySl.get(_psl)||_pit,_pk=_psl||_prep.id;if(!_pSeen.has(_pk)){_pSeen.add(_pk);_pOut.push(_prep)}}_sr.customizations=_pOut;return _sr}'
+    'var _srcItems=_hasLive?_natList:_allCat,_srcGrps=_hasLive?_allGrps.filter(x=>x.id==="built-for-android"||x._androidNative):_allGrps;'
+    'if(_gid){var _g=_allGrps.find(x=>x.id===_gid),_gSlugs=_g?new Set((_g.memberIds||[]).map(H.slug)):null;_srcItems=_gSlugs?_srcItems.filter(x=>_gSlugs.has(H.slug(x.id))):[]}'
+    'if(_q){_srcItems=_srcItems.filter(x=>(x.displayName||"").toLowerCase().includes(_q)||(x.id||"").toLowerCase().includes(_q)||(x.description||"").toLowerCase().includes(_q))}'
+    'var _localMsg=Pf(_SMR,{customizations:_srcItems,groups:_q||_gid?[]:_srcGrps},{ignoreUnknownFields:!0});'
+    'if(_hasLive){var _fullNatMsg=Pf(_SMR,{customizations:_natList,groups:[]},{ignoreUnknownFields:!0}),_fullNatBySl=new Map((_fullNatMsg.customizations||[]).map(x=>[H.slug(x.id),x])),_seenSl=new Set((_localMsg.customizations||[]).map(x=>H.slug(x.id)||x.id)),_merged=(_localMsg.customizations||[]).slice();'
+    'for(var _it of _sr.customizations){var _isl=H.slug(_it.id),_rep=_fullNatBySl.get(_isl)||_it,_rk=_isl||_rep.id;if(!_seenSl.has(_rk)){_seenSl.add(_rk);_merged.push(_rep)}}'
+    'var _gSeen=new Set((_localMsg.groups||[]).map(x=>x.id)),_mGrps=_q||_gid?[]:(_localMsg.groups||[]).slice();'
+    'if(!_q&&!_gid&&_sr.groups){for(var _gp of _sr.groups){if(!_gSeen.has(_gp.id)){_gSeen.add(_gp.id);_mGrps.push(_gp)}}}'
+    '_localMsg.customizations=_merged;_localMsg.groups=_mGrps;_localMsg.nextPageToken=_sr.nextPageToken||""}'
+    'return _localMsg}catch(_e2){return _sr||Pf(_SMR,{customizations:[],groups:[]},{ignoreUnknownFields:!0})}},'
+    'listCustomMarketplaces:async()=>n(z=>z.listCustomMarketplaces(Bc(Aia,{}))),'
+    'addCustomMarketplace:async z=>n(B=>B.addCustomMarketplace(Bc(Bia,{source:z.source,gitRef:z.gitRef??"",sparsePaths:z.sparsePaths??[],autoSync:z.autoSync??!1,validateOnly:z.validateOnly??!1}))),'
+    'syncCustomMarketplace:async z=>n(B=>B.syncCustomMarketplace(Bc(Cia,{name:z.name}))),'
+    'removeCustomMarketplace:async z=>n(B=>B.removeCustomMarketplace(Bc(Dia,{name:z.name}))),'
+    'getMarketplaceCustomization:async z=>{' + _MP_V4_INIT
+    + 'var H=window.__agMpH,_GCR=Jia.file.messages.find(m=>m.name==="GetMarketplaceCustomizationResponse"),_cat=await H.loadCatalog().catch(()=>null),_localItem=H.findItem(z.id,_cat),_localDet=H.findDetail(z.id,_cat);'
+    'if((_localItem&&_localItem._androidNative)||(_localDet&&_localDet.customization&&_localDet.customization._androidNative)){return Pf(_GCR,_localDet||{customization:_localItem},{ignoreUnknownFields:!0})}'
+    'try{var _gr=await n(B=>B.getMarketplaceCustomization(Bc(Jia,{id:z.id,includePreview:z.includePreview??!1})));if(_gr&&_gr.customization)return _gr}catch(_e){}'
+    'return Pf(_GCR,_localDet||{},{ignoreUnknownFields:!0})},'
+    'getMarketplaceBundles:async z=>{var _GBR=xia.file.messages.find(m=>m.name==="GetMarketplaceBundlesResponse");try{return await n(B=>B.getMarketplaceBundles(Bc(xia,{ids:z.ids??[]})))}catch(_e){return Pf(_GBR,{bundles:[],customizations:[]},{ignoreUnknownFields:!0})}},'
+    'getMarketplaceFeatured:async()=>{' + _MP_V4_INIT
+    + 'var H=window.__agMpH,_GFR=zia.file.messages.find(m=>m.name==="GetMarketplaceFeaturedResponse");'
+    'try{var _fr=await n(z=>z.getMarketplaceFeatured(Bc(zia,{})));if(_fr&&_fr.featured&&_fr.featured.length>0)return _fr}catch(_e){}'
+    'try{var _cat=await H.loadCatalog();return Pf(_GFR,{featured:((_cat&&_cat.featured)||[]).filter(x=>x.id!=="android-featured-hero"),customizations:(_cat&&_cat.search&&_cat.search.customizations)||[]},{ignoreUnknownFields:!0})}catch(_e2){return Pf(_GFR,{featured:[],customizations:[]},{ignoreUnknownFields:!0})}},'
+    'getOnboardingPersonas:async()=>n(z=>z.getOnboardingPersonas(Bc(Eia,{}))),'
+    'detectExternalAgentMigrations:async()=>n(z=>z.detectExternalAgentMigrations(Bc(Fia,{}))),'
+    'importExternalAgentMigrations:async z=>n(B=>B.importExternalAgentMigrations(Bc(Gia,{selectedItemIds:z.selectedItemIds,selectedSessionIds:z.selectedSessionIds}))),'
+    'getMarketplacePluginUpdates:async z=>{' + _MP_V4_INIT
+    + 'var H=window.__agMpH,_GUR=Hia.file.messages.find(m=>m.name==="GetMarketplacePluginUpdatesResponse"),'
+    '[_cat,_ur]=await Promise.all([H.loadCatalog().catch(()=>null),n(B=>B.getMarketplacePluginUpdates(Bc(Hia,{}),z?.signal?{signal:z.signal}:void 0)).catch(()=>null)]);'
+    'var _res=_ur||Pf(_GUR,{updates:[],recentAutoUpdates:[]},{ignoreUnknownFields:!0});'
+    'var _upd=(_res.updates||[]).filter(u=>{var psl=H.slug(u&&u.pluginId),csl=H.slug(u&&u.customization&&u.customization.id);return!H.isNatSlug(psl,_cat)&&!H.isNatSlug(csl,_cat)});'
+    'var _auto=(_res.recentAutoUpdates||[]).filter(a=>{var psl=H.slug(a&&a.pluginId),csl=H.slug(a&&a.customizationId);return!H.isNatSlug(psl,_cat)&&!H.isNatSlug(csl,_cat)});'
+    'var _andUpd=[];'
+    'if(_cat&&_cat._remoteLoaded&&window.Android&&typeof window.Android.getInstalledPluginsJson==="function"){try{var _inst=JSON.parse(window.Android.getInstalledPluginsJson()||"{}");for(var _dn in _inst){if(!Object.prototype.hasOwnProperty.call(_inst,_dn)||!_cat._natBySlug.has(_dn))continue;var _ii=_inst[_dn]||{},_ci=_cat._natBySlug.get(_dn);if(H.shouldUpd(_ii.version,_ci.version)){var _cc=H.stripPriv(_ci);if(_ii.id&&_ii.marketplace){_cc.id=_ii.id;_cc.marketplace=_ii.marketplace}else{_cc.id=H.MP+"/plugin/"+_dn;_cc.marketplace=H.MP}_andUpd.push({pluginId:_dn,installedVersion:String(_ii.version||""),customization:_cc,owningBundleNames:[],addedMemberNames:[],removedMemberNames:[]})}}}catch(_ie){}}'
+    'if(_andUpd.length>0){try{var _ex=Pf(_GUR,{updates:_andUpd,recentAutoUpdates:[]},{ignoreUnknownFields:!0});_upd=_upd.concat(_ex.updates||[])}catch(_pe){}}'
+    '_res.updates=_upd;_res.recentAutoUpdates=_auto;return _res},'
+    'dismissMarketplacePluginUpdates:async z=>n(B=>B.dismissMarketplacePluginUpdates(Bc(Iia,{ids:z?.ids??[]}))),'
+    'installCustomization:async z=>{' + _MP_V4_INIT
+    + 'var H=window.__agMpH,_ICR=Kia.file.messages.find(m=>m.name==="InstallCustomizationResponse"),_cat=await H.loadCatalog().catch(()=>null),_c=H.findItem(z.id,_cat),_pname=H.slug(z.id),_url=(_c&&_c.source&&_c.source.archive&&_c.source.archive.url)||"",_ver=(_c&&_c.version)||"1.0.0",_isNat=!!(_c&&_c._androidNative)||String(z.id||"").startsWith(H.MP+"/")||H.isNatSlug(_pname,_cat);'
+    'if(_isNat&&window.Android&&window.Android.installMarketplacePlugin){try{var _njr=JSON.parse(window.Android.installMarketplacePlugin(_pname,_url,H.MP+"/plugin/"+_pname,H.MP,_ver));await new Promise(r=>setTimeout(r,350));return Pf(_ICR,_njr,{ignoreUnknownFields:!0})}catch(_ne){}}'
+    'try{var _ir=await n(B=>B.installCustomization(Bc(Kia,{id:z.id,bundleId:z.bundleId,isUpgrade:z.isUpgrade,excludedMemberIds:z.excludedMemberIds??[]})));if(_ir&&_ir.success){try{window.Android&&window.Android.postProcessInstalledPlugin&&window.Android.postProcessInstalledPlugin(_pname)}catch(_pe){}return _ir}}catch(_e){}'
+    'try{if(window.Android&&window.Android.installMarketplacePlugin){var _mp=_isNat?H.MP:((_c&&_c.marketplace)||"antigravity-plugins-official"),_cid=_isNat?(H.MP+"/plugin/"+_pname):z.id,_jr=JSON.parse(window.Android.installMarketplacePlugin(_pname,_url,_cid,_mp,_ver));await new Promise(r=>setTimeout(r,350));return Pf(_ICR,_jr,{ignoreUnknownFields:!0})}}catch(_e2){return Pf(_ICR,{success:!1,message:String(_e2)},{ignoreUnknownFields:!0})}'
+    'return Pf(_ICR,{success:!1,message:"Marketplace install unavailable"},{ignoreUnknownFields:!0})},'
+)
 
 
 def apply_application_tab_patch(content):
@@ -495,19 +580,153 @@ def apply_seasonal_touches_patch(content):
     return content
 
 
+def apply_android_native_voice_aec_patch(content):
+    # 1. Route speaker level probe iA() to native playback envelope when active
+    content = must_replace(
+        content,
+        'function iA(){if(!gA||!hA)return 0;',
+        'function iA(){if(typeof window!=="undefined"&&typeof window.__agNativeSpkLvl==="function")return window.__agNativeSpkLvl();if(!gA||!hA)return 0;',
+        "iA_native_speaker_level",
+    )
+    # 2. Route Ubb() 24kHz TTS playback through Android AudioTrack (USAGE_VOICE_COMMUNICATION) with automatic WebAudio fallback
+    native_ubb = (
+        'function Ubb(a=1){'
+        'if(typeof window!=="undefined"&&window.Android&&typeof window.Android.voiceStartPlayback==="function"){'
+        'var __agNativeVoiceV1=!1;'
+        'try{__agNativeVoiceV1=!!window.Android.voiceStartPlayback(a)}catch(_nve){__agNativeVoiceV1=!1}'
+        'if(__agNativeVoiceV1){'
+        'var _ng=!1,_nk=0,_nvol=a,_nlvl=0,_nle=0,'
+        '_nnow=()=>typeof performance!=="undefined"&&typeof performance.now==="function"?performance.now()/1E3:Date.now()/1E3,'
+        '_nspk=()=>!_ng&&_nnow()<_nle?_nlvl:0;'
+        'window.__agNativeSpkLvl=_nspk;'
+        'return{'
+        'warmup:()=>{},'
+        'enqueuePcm24k:p=>{if(_ng||!p||p.byteLength<2)return;'
+        'try{'
+        'var _t=new Int16Array(p,0,Math.floor(p.byteLength/2)),_sum=0;'
+        'for(var _i=0;_i<_t.length;_i++){var _x=_t[_i]/32768;_sum+=_x*_x}'
+        'var _rms=_t.length?Math.min(1,Math.sqrt(_sum/_t.length)*5):0,'
+        '_u=new Uint8Array(p,0,_t.length*2),_bs="",_ci=0;'
+        'for(;_ci<_u.length;_ci+=8192)_bs+=String.fromCharCode.apply(null,_u.subarray(_ci,Math.min(_ci+8192,_u.length)));'
+        'window.Android.voiceEnqueuePcm24k&&window.Android.voiceEnqueuePcm24k(btoa(_bs));'
+        'var _cur=_nnow(),_st=Math.max(_cur,_nk),_en=_st+_t.length/24E3;'
+        '_nk=_en;_nlvl=_rms;_nle=_en;Ebb("speaker");'
+        'return{startAt:_st,endAt:_en}'
+        '}catch(_ne){return}'
+        '},'
+        'clearWithRamp:()=>{_nk=_nnow()+.02;_nlvl=0;_nle=0;try{window.Android.voiceClearPlayback&&window.Android.voiceClearPlayback()}catch(_ce){}},'
+        'getTiming:()=>({currentTime:_nnow(),scheduledEnd:_nk}),'
+        'setVolume:p=>{_nvol=p;try{window.Android.voiceSetVolume&&window.Android.voiceSetVolume(p)}catch(_ve){}},'
+        'close:()=>{if(_ng)return;_ng=!0;_nk=0;_nlvl=0;_nle=0;if(window.__agNativeSpkLvl===_nspk)window.__agNativeSpkLvl=null;try{window.Android.voiceStopPlayback&&window.Android.voiceStopPlayback()}catch(_se){}}'
+        '}}}'
+        'var b=null,c=null,d=null,f=null,g=!1,h=a,k=0,l=null,m=new Set,n=()=>{if(!b||!c){'
+    )
+    content = must_replace(
+        content,
+        'function Ubb(a=1){var b=null,c=null,d=null,f=null,g=!1,h=a,k=0,l=null,m=new Set,n=()=>{if(!b||!c){',
+        native_ubb,
+        "Ubb_native_voice_playback",
+    )
+    # 3. Opt only Live Voice calls into native AEC capture (dictation/voice memo callers stay untouched)
+    content = must_replace(
+        content,
+        'pa.call(ia,ea))},{deviceId:f,autoGainControl:!1,signal:U.signal,timeoutMs:ba()?9E4:3E4})',
+        'pa.call(ia,ea))},{deviceId:f,autoGainControl:!1,nativeVoiceAec:!0,signal:U.signal,timeoutMs:ba()?9E4:3E4})',
+        "live_voice_Tbb_native_opt_in",
+    )
+    # 4. Route Tbb() capture through Android AudioRecord (VOICE_COMMUNICATION + hardware AEC/NS) when opted in
+    native_tbb = (
+        'async function Tbb(a,b){var c=e,d=e;try{'
+        'let f=typeof b==="string"||b===void 0?{deviceId:b,autoGainControl:!1}:b;'
+        'if(f&&f.nativeVoiceAec&&!f.signal?.aborted&&typeof window!=="undefined"&&window.Android&&typeof window.Android.voiceStartCapture==="function"){'
+        'var _nCapOk=!1;try{_nCapOk=!!window.Android.voiceStartCapture()}catch(_nce){_nCapOk=!1}'
+        'if(_nCapOk){'
+        'var _na=!1,_nh,_nst=()=>{if(_na)return;_na=!0;fA=0;if(window.__agOnNativeMicPcm===_nh)window.__agOnNativeMicPcm=null;try{f.signal?.removeEventListener?.("abort",_nst)}catch(_re){}try{window.Android.voiceStopCapture&&window.Android.voiceStopCapture()}catch(_se){}};'
+        '_nh=_b64=>{if(_na)return;try{var _bin=atob(_b64),_ln=_bin.length,_u8=new Uint8Array(_ln);for(var _i=0;_i<_ln;_i++)_u8[_i]=_bin.charCodeAt(_i);var _ab=_u8.buffer,_i16=new Int16Array(_ab);if(_i16.length){var _sm=0;for(var _j=0;_j<_i16.length;_j++){var _sv=_i16[_j]/32768;_sm+=_sv*_sv}fA=Math.min(1,Math.sqrt(_sm/_i16.length)*5)}else fA=0;fA>=.04&&Ebb("mic");a(_ab)}catch(_me){}};'
+        'window.__agOnNativeMicPcm=_nh;try{f.signal?.addEventListener?.("abort",_nst,{once:!0})}catch(_ae){}fA=0;if(f.signal?.aborted)_nst();'
+        'return{get ctx(){return null},get stream(){return null},get captureMode(){return"android_native_aec"},sampleRate:16E3,setDevice:()=>Promise.resolve(),reconnect:()=>Promise.resolve(),stop:()=>{_nst();return Promise.resolve()}}'
+        '}}'
+        'let '
+    )
+    content = must_replace(
+        content,
+        'async function Tbb(a,b){var c=e,d=e;try{let f=typeof b==="string"||b===void 0?{deviceId:b,autoGainControl:!1}:b,',
+        native_tbb,
+        "Tbb_native_voice_capture",
+    )
+    # 5. Ensure Live Voice teardown always ends Android communication mode & releases callbacks
+    content = must_replace(
+        content,
+        'MA&&(MA.close(),MA=null);xcb.clearAllDirectConversations();',
+        'MA&&(MA.close(),MA=null);try{typeof window!=="undefined"&&(window.__agNativeSpkLvl=null,window.__agOnNativeMicPcm=null,window.Android&&window.Android.voiceEndSession&&window.Android.voiceEndSession())}catch(_ve){}xcb.clearAllDirectConversations();',
+        "xA_native_voice_teardown",
+    )
+    return content
+
+
+def apply_custom_plugins_skills_patch(content):
+    if "__agCustomPluginsSkillsV1" in content:
+        return content
+    # 1. Enable official custom marketplaces flag in jc
+    old_jc_v1 = (
+        'jc=["enable-voice-relay","enable-voice-remote","enable-permissions-selector",'
+        '"enable-paste-text-as-snippet","jetski-autonomous-mode",'
+        '"enable-orchestrator-model-selection","enable-i18n",'
+        '"remote-control-setting-enabled","enable-remote-conversation-terminal",'
+        '...(G6()?["enable-developer-mode"]:[])'
+    )
+    new_jc_v1 = (
+        'jc=["enable-voice-relay","enable-voice-remote","enable-permissions-selector",'
+        '"enable-paste-text-as-snippet","jetski-autonomous-mode",'
+        '"enable-orchestrator-model-selection","enable-i18n",'
+        '"remote-control-setting-enabled","enable-remote-conversation-terminal",'
+        '"enable-add-marketplace",'
+        '...(G6()?["enable-developer-mode"]:[])'
+    )
+    content = must_replace(content, old_jc_v1, new_jc_v1, "jc_enable_add_marketplace")
+
+    # 2. Unlock + Add header menu & Add Marketplace selector on Android & Desktop
+    content = must_replace(
+        content,
+        "showHeaderAddMenu:!1,enablePluginThemes:!1,enableAddMarketplace:!1",
+        "showHeaderAddMenu:!0,enablePluginThemes:!1,enableAddMarketplace:!0",
+        "customizations_enable_add_menu_and_marketplace",
+    )
+
+    # 3. Extend Kle (+ Add menu) with Android local plugin (.zip) & skill (.zip / SKILL.md) importers
+    content = must_replace(
+        content,
+        'function Kle({createDisabledReason:a,onAddSkill:b,isSkillUploadBusy:c=!1}){var d=(0,I.useContext)(dA),f=Ll(Gl),g=(0,I.useRef)(null),[h,k]=(0,I.useState)(!1),[l,m]=(0,I.useState)(!1),n=xke(),p=n.canCreatePlugin,q=n.canAddSkill,r=n.canAddLocalMcp;n=n.canAddUserMcp;d=d?.userPlugins;var t=r||n;f=d?`${JC(d)}:${f?.state==="signedIn"?f.context.authSuccessCount??0:"signedOut"}`:"";var [u,v]=(0,I.useState)(f);u!==f&&(v(f),m(!1));l&&!n&&m(!1);h&&!r&&k(!1);var x=oje(a,"header_menu"),y=AL(),A=(0,I.useCallback)((E,',
+        'function Kle({createDisabledReason:a,onAddSkill:b,isSkillUploadBusy:c=!1}){var d=(0,I.useContext)(dA),f=Ll(Gl),g=(0,I.useRef)(null),[h,k]=(0,I.useState)(!1),[l,m]=(0,I.useState)(!1),n=xke(),p=n.canCreatePlugin,q=n.canAddSkill,r=n.canAddLocalMcp;n=n.canAddUserMcp;d=d?.userPlugins;var _agImp=typeof window!=="undefined"&&!!(window.Android&&typeof window.Android.importCustomPlugin==="function"&&typeof window.Android.importCustomSkill==="function"),_agStore=z_(),[_agToast,_agSetToast]=(0,I.useState)(null);(0,I.useEffect)(()=>{if(!_agImp)return;var _ti=0,_fn=res=>{if(!res)return;res.ok&&(_agStore?.refresh?.(),_agStore?.refreshSkills?.());_agSetToast({ok:!!res.ok,message:String(res.message||(res.ok?"Imported successfully":"Import failed"))});_ti&&clearTimeout(_ti);_ti=setTimeout(()=>{_agSetToast(null)},5000)};window.__agOnCustomImportResult=_fn;window.__agCustomPluginsSkillsV1=!0;return()=>{_ti&&clearTimeout(_ti);if(window.__agOnCustomImportResult===_fn)delete window.__agOnCustomImportResult}},[_agImp,_agStore]);var t=r||n;f=d?`${JC(d)}:${f?.state==="signedIn"?f.context.authSuccessCount??0:"signedOut"}`:"";var [u,v]=(0,I.useState)(f);u!==f&&(v(f),m(!1));l&&!n&&m(!1);h&&!r&&k(!1);var x=oje(a,"header_menu"),y=AL(),A=(0,I.useCallback)((E,',
+        "Kle_custom_import_state_and_hook",
+    )
+    content = must_replace(
+        content,
+        'return p||q||t?I.createElement(I.Fragment,null,I.createElement(PM,{onOpenChange:E=>{E&&A(ah.CUSTOMIZATIONS_ADD_MENU_OPEN,"customizations_add_menu_button")}},',
+        'return p||q||t||_agImp?I.createElement(I.Fragment,null,I.createElement(PM,{onOpenChange:E=>{E&&A(ah.CUSTOMIZATIONS_ADD_MENU_OPEN,"customizations_add_menu_button")}},',
+        "Kle_always_show_when_android_import_available",
+    )
+    content = must_replace(
+        content,
+        'onClick:()=>{x(g.current)}},z))),h&&r&&I.createElement(Jle,{finalFocus:f,onClose:()=>{k(!1)}}),l&&n&&d&&I.createElement(Rke,{finalFocus:f,service:d,onAdded:()=>{m(!1)},onClose:()=>{m(!1)}})):null};',
+        'onClick:()=>{x(g.current)}},z),_agImp&&(p||q||t)&&I.createElement(WM,null),_agImp&&I.createElement(SM,{icon:I.createElement(cy,{name:"inventory_2",size:16}),"data-testid":"customizations-import-local-plugin",onClick:()=>{window.Android.importCustomPlugin()}},"Import plugin (.zip)"),_agImp&&I.createElement(SM,{icon:I.createElement(cy,{name:"upload",size:16}),"data-testid":"customizations-import-local-skill",onClick:()=>{window.Android.importCustomSkill()}},"Import skill (.zip / SKILL.md)"))),_agToast&&I.createElement("div",{"data-testid":"agy-custom-import-toast",role:"status",className:sj("fixed bottom-5 left-1/2 -translate-x-1/2 z-[10000] max-w-[calc(100vw-32px)] rounded-xl border px-3.5 py-2 text-xs font-medium shadow-lg",_agToast.ok?"bg-popover text-popover-foreground border-border":"bg-error/15 text-error border-error/30")},_agToast.message),h&&r&&I.createElement(Jle,{finalFocus:f,onClose:()=>{k(!1)}}),l&&n&&d&&I.createElement(Rke,{finalFocus:f,service:d,onAdded:()=>{m(!1)},onClose:()=>{m(!1)}})):null};',
+        "Kle_local_import_menu_items_and_toast",
+    )
+    return content
+
+
 def patch_main(file_path):
     if not os.path.isfile(file_path):
-        print(f"[web-patch-2.43.4] file not found: {file_path}", file=sys.stderr)
+        print(f"[web-patch-2.43.8] file not found: {file_path}", file=sys.stderr)
         return False
 
     with open(file_path, "r", encoding="utf-8") as f:
         content = f.read()
 
-    if (
+    _base_patched = (
         "_agDU=" in content
         and "_agNoCqh=" in content
         and "Android.getTheme" in content
-        and "__agMpSmartV3" in content
         and "__AgRootEB" in content
         and "agy-application-settings-anchor" in content
         and "I.createElement(Iqe,null),r!==void 0" in content
@@ -534,8 +753,35 @@ def patch_main(file_path):
         and '_reqWs=a.workspaceUri' in content
         and 'modal:!1,value:a,defaultValue:b' in content
         and 'positionMethod:"fixed",sideOffset:d,alignItemWithTrigger:g' in content
+    )
+    if (
+        _base_patched
+        and "__agMpSmartV4" in content
+        and "__agNativeVoiceV1" in content
+        and "__agCustomPluginsSkillsV1" in content
     ):
-        print("[web-patch-2.43.4] main.js already patched (v2.43.4 / upstream 2.43.1 + 31-lang i18n + Official Remote Control + Terminal Extra-Keys)")
+        print("[web-patch-2.43.8] main.js already patched (v2.43.8 / Smart Marketplace V4 + Native Voice AEC V1 + Custom Plugins/Skills V1 + upstream 2.43.1 + 31-lang i18n + Official Remote Control + Terminal Extra-Keys)")
+        return True
+    if _base_patched and "__agMpSmartV4" in content and "__agNativeVoiceV1" in content:
+        content = apply_custom_plugins_skills_patch(content)
+        with open(file_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+        print("[web-patch-2.43.8] Applied Custom Plugins & Skills V1 patch to main.js!")
+        return True
+    if _base_patched and "__agMpSmartV4" in content:
+        content = apply_android_native_voice_aec_patch(content)
+        content = apply_custom_plugins_skills_patch(content)
+        with open(file_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+        print("[web-patch-2.43.8] Applied Native Voice AEC V1 + Custom Plugins & Skills V1 patch to main.js!")
+        return True
+    if _base_patched and "__agMpSmartV3" in content:
+        content = must_replace(content, OLD_MP_BLOCK_V3, NEW_MP_BLOCK_V4, "upgrade_marketplace_v3_to_v4")
+        content = apply_android_native_voice_aec_patch(content)
+        content = apply_custom_plugins_skills_patch(content)
+        with open(file_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(content)
+        print("[web-patch-2.43.8] Upgraded main.js Marketplace bridge V3 -> V4 + Native Voice AEC V1 + Custom Plugins & Skills V1!")
         return True
 
     # 0. Top-level viewport & container query unit helpers
@@ -635,7 +881,7 @@ def patch_main(file_path):
         "extensibility_flags",
     )
     content = must_replace(content, 'deletePlugin:async z=>n(async B=>{var D=Bc(lia);D.pluginId=z.pluginId;return B.deletePlugin(D)}),listPluginAuthProviders:async z=>\nn(B=>B.listPluginAuthProviders(Bc(mia,z??{}))),', 'deletePlugin:async z=>{try{var _dr=await n(async B=>{var D=Bc(lia);D.pluginId=z.pluginId;return B.deletePlugin(D)});if(_dr&&_dr.success!==!1)return _dr}catch(_e){}try{if(window.Android&&window.Android.uninstallMarketplacePlugin&&window.Android.uninstallMarketplacePlugin(z.pluginId)){await new Promise(r=>setTimeout(r,250));return{success:!0,message:""}}}catch(_e2){}return{success:!1,message:"Failed to delete plugin"}},listPluginAuthProviders:async z=>{try{return await n(B=>B.listPluginAuthProviders(Bc(mia,z??{})))}catch(_e){return{providers:[]}}},', "deletePlugin_and_authProviders_fallback")
-    content = must_replace(content, 'searchMarketplace:async z=>n(B=>B.searchMarketplace(Bc(yia,{query:z.query??"",groupId:z.groupId??"",pageToken:z.pageToken??"",marketplace:z.marketplace??""}))),listCustomMarketplaces:async()=>n(z=>z.listCustomMarketplaces(Bc(Aia,{}))),addCustomMarketplace:async z=>n(B=>B.addCustomMarketplace(Bc(Bia,{source:z.source,gitRef:z.gitRef??"",sparsePaths:z.sparsePaths??[],autoSync:z.autoSync??!1,validateOnly:z.validateOnly??!1}))),syncCustomMarketplace:async z=>n(B=>B.syncCustomMarketplace(Bc(Cia,{name:z.name}))),\nremoveCustomMarketplace:async z=>n(B=>B.removeCustomMarketplace(Bc(Dia,{name:z.name}))),getMarketplaceCustomization:async z=>n(B=>B.getMarketplaceCustomization(Bc(Jia,{id:z.id,includePreview:z.includePreview??!1}))),getMarketplaceBundles:async z=>n(B=>B.getMarketplaceBundles(Bc(xia,{ids:z.ids??[]}))),getMarketplaceFeatured:async()=>n(z=>z.getMarketplaceFeatured(Bc(zia,{}))),getOnboardingPersonas:async()=>n(z=>z.getOnboardingPersonas(Bc(Eia,{}))),detectExternalAgentMigrations:async()=>n(z=>z.detectExternalAgentMigrations(Bc(Fia,\n{}))),importExternalAgentMigrations:async z=>n(B=>B.importExternalAgentMigrations(Bc(Gia,{selectedItemIds:z.selectedItemIds,selectedSessionIds:z.selectedSessionIds}))),getMarketplacePluginUpdates:async z=>n(B=>B.getMarketplacePluginUpdates(Bc(Hia,{}),z?.signal?{signal:z.signal}:void 0)),dismissMarketplacePluginUpdates:async z=>n(B=>B.dismissMarketplacePluginUpdates(Bc(Iia,{ids:z?.ids??[]}))),installCustomization:async z=>n(B=>B.installCustomization(Bc(Kia,{id:z.id,bundleId:z.bundleId,isUpgrade:z.isUpgrade,\nexcludedMemberIds:z.excludedMemberIds??[]}))),', NEW_MP_BLOCK_V3, "marketplace_rpcs_v3")
+    content = must_replace(content, 'searchMarketplace:async z=>n(B=>B.searchMarketplace(Bc(yia,{query:z.query??"",groupId:z.groupId??"",pageToken:z.pageToken??"",marketplace:z.marketplace??""}))),listCustomMarketplaces:async()=>n(z=>z.listCustomMarketplaces(Bc(Aia,{}))),addCustomMarketplace:async z=>n(B=>B.addCustomMarketplace(Bc(Bia,{source:z.source,gitRef:z.gitRef??"",sparsePaths:z.sparsePaths??[],autoSync:z.autoSync??!1,validateOnly:z.validateOnly??!1}))),syncCustomMarketplace:async z=>n(B=>B.syncCustomMarketplace(Bc(Cia,{name:z.name}))),\nremoveCustomMarketplace:async z=>n(B=>B.removeCustomMarketplace(Bc(Dia,{name:z.name}))),getMarketplaceCustomization:async z=>n(B=>B.getMarketplaceCustomization(Bc(Jia,{id:z.id,includePreview:z.includePreview??!1}))),getMarketplaceBundles:async z=>n(B=>B.getMarketplaceBundles(Bc(xia,{ids:z.ids??[]}))),getMarketplaceFeatured:async()=>n(z=>z.getMarketplaceFeatured(Bc(zia,{}))),getOnboardingPersonas:async()=>n(z=>z.getOnboardingPersonas(Bc(Eia,{}))),detectExternalAgentMigrations:async()=>n(z=>z.detectExternalAgentMigrations(Bc(Fia,\n{}))),importExternalAgentMigrations:async z=>n(B=>B.importExternalAgentMigrations(Bc(Gia,{selectedItemIds:z.selectedItemIds,selectedSessionIds:z.selectedSessionIds}))),getMarketplacePluginUpdates:async z=>n(B=>B.getMarketplacePluginUpdates(Bc(Hia,{}),z?.signal?{signal:z.signal}:void 0)),dismissMarketplacePluginUpdates:async z=>n(B=>B.dismissMarketplacePluginUpdates(Bc(Iia,{ids:z?.ids??[]}))),installCustomization:async z=>n(B=>B.installCustomization(Bc(Kia,{id:z.id,bundleId:z.bundleId,isUpgrade:z.isUpgrade,\nexcludedMemberIds:z.excludedMemberIds??[]}))),', NEW_MP_BLOCK_V4, "marketplace_rpcs_v4")
     content = must_replace(
         content,
         'function XX(a,b){return b.find(c=>IUc(c.installedFrom,a))}',
@@ -791,13 +1037,15 @@ def patch_main(file_path):
     content = apply_official_remote_control_patch(content)
     content = apply_terminal_extrakeys_patch(content)
     content = apply_seasonal_touches_patch(content)
+    content = apply_android_native_voice_aec_patch(content)
+    content = apply_custom_plugins_skills_patch(content)
 
     assert "Desktop Mode" not in content, "Desktop Mode must not be present in Android main.js"
 
     with open(file_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(content)
 
-    print("[web-patch-2.43.4] Successfully patched Android main.js (v2.43.4 / upstream 2.43.1 + 31-lang i18n + Official Remote Control + Terminal Extra-Keys)!")
+    print("[web-patch-2.43.8] Successfully patched Android main.js (v2.43.8 / Smart Marketplace V4 + Native Voice AEC V1 + Custom Plugins/Skills V1 + upstream 2.43.1 + 31-lang i18n + Official Remote Control + Terminal Extra-Keys)!")
     return True
 
 
