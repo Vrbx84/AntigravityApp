@@ -27,6 +27,7 @@ Always grab the newest signed APK from the **Latest Release** page (so you never
 
 <p align="center">
   <a href="https://github.com/Vrbx84/AntigravityApp/releases/latest"><img src="https://img.shields.io/badge/Download_APK-Latest_Release-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Antigravity BYOK APK (Latest Release)"></a>
+  <a href="https://rookieenough.github.io/Orion-Data/app/?id=antigravityapp"><img src="https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png" alt="Get it on Orion Store" height="28"></a>
 </p>
 
 <p align="center">
