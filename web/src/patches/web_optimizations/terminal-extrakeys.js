@@ -143,7 +143,7 @@ function installTerminalExtraKeys(global, doc) {
         '  pointer-events: auto !important;',
         '}',
         '[data-agy-term-xterm] .xterm .xterm-scrollable-element > .scrollbar.vertical.invisible {',
-        '  pointer-events: auto !important;',
+        '  pointer-events: none !important;',
         '}',
         '[data-agy-term-xterm] .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {',
         '  width: 8px !important;',
@@ -425,6 +425,13 @@ function installTerminalExtraKeys(global, doc) {
           return;
         }
         var trackEl = (ev.target && ev.target.closest) ? ev.target.closest('.scrollbar.vertical') : null;
+        var hasScrollback = false;
+        try {
+          hasScrollback = !!(term.buffer && term.buffer.active && term.buffer.active.baseY > 0);
+        } catch (eSb) {}
+        if (trackEl && (!hasScrollback || (trackEl.classList && trackEl.classList.contains('invisible')))) {
+          trackEl = null;
+        }
         state.active = true;
         state.dragging = false;
         state.onScrollbar = !!trackEl;

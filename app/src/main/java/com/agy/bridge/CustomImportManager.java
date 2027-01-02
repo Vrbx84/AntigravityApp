@@ -55,8 +55,8 @@ import java.util.zip.ZipInputStream;
 public final class CustomImportManager {
 
     private static final String TAG = "CustomImportManager";
-    public static final int REQUEST_IMPORT_CUSTOM_PLUGIN = 1006;
-    public static final int REQUEST_IMPORT_CUSTOM_SKILL = 1007;
+    public static final int REQUEST_IMPORT_CUSTOM_PLUGIN = 1011;
+    public static final int REQUEST_IMPORT_CUSTOM_SKILL = 1012;
 
     public static final String LOCAL_CUSTOM_MARKETPLACE = "local-custom";
 
@@ -132,6 +132,13 @@ public final class CustomImportManager {
 
     public void attachWebView(WebView webView) {
         this.webViewRef = new WeakReference<>(webView);
+    }
+
+    public void detachWebView(WebView webView) {
+        WebView cur = this.webViewRef.get();
+        if (cur == null || cur == webView) {
+            this.webViewRef.clear();
+        }
     }
 
     public void requestImportPlugin(Activity activity) {
