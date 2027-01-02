@@ -105,6 +105,41 @@ function updateModButtonsUi(mountEl, st) {
   }
 }
 
+function toCodePoints(str) {
+  if (!str) return [];
+  if (typeof Array.from === 'function') return Array.from(str);
+  return String(str).split('');
+}
+
+function computeImeDiff(prev, next) {
+  var a = toCodePoints(prev || '');
+  var b = toCodePoints(next || '');
+  var i = 0;
+  var max = Math.min(a.length, b.length);
+  while (i < max && a[i] === b[i]) i++;
+  var delCount = a.length - i;
+  var out = '';
+  for (var k = 0; k < delCount; k++) out += '\x7f';
+  return out + b.slice(i).join('');
+}
+
+function isXtermTextarea(el) {
+  return !!(el && el.tagName === 'TEXTAREA' && el.classList && el.classList.contains('xterm-helper-textarea'));
+}
+
+function hardenTermTextarea(ta) {
+  if (!isXtermTextarea(ta) || !ta.setAttribute) return;
+  ta.setAttribute('autocomplete', 'off');
+  ta.setAttribute('autocorrect', 'off');
+  ta.setAttribute('autocapitalize', 'none');
+  ta.setAttribute('spellcheck', 'false');
+  ta.setAttribute('aria-autocomplete', 'none');
+  ta.setAttribute('enterkeyhint', 'enter');
+  ta.setAttribute('data-gramm', 'false');
+  ta.setAttribute('data-gramm_editor', 'false');
+  ta.setAttribute('data-enable-grammarly', 'false');
+}
+
 function installTerminalExtraKeys(global, doc) {
   try {
     if (!doc.getElementById('agy-term-extrakeys-style')) {
@@ -218,6 +253,14 @@ function installTerminalExtraKeys(global, doc) {
       updateModButtonsUi(mountByTerm[termId], st);
       return next;
     };
+
+    function sendRawToTerminal(termId, seq) {
+      var reg = global.__agTermRegistry;
+      var handle = reg && reg[termId];
+      if (!handle || typeof handle.send !== 'function') return false;
+      handle.send(seq);
+      return true;
+    }
 
     function sendToTerminal(termId, seq) {
       var reg = global.__agTermRegistry;
@@ -601,13 +644,319 @@ function installTerminalExtraKeys(global, doc) {
       attachTouchScroll(mountEl, termId);
     }
 
+    function findTermIdForTextarea(ta) {
+      if (!ta) return '';
+      var root = ta.closest ? ta.closest('[data-testid="terminal-active"]') : null;
+      if (!root) return '';
+      var ek = root.querySelector ? root.querySelector('[data-agy-term-extrakeys]') : null;
+      if (ek) {
+        var id = ek.getAttribute('data-agy-term-extrakeys') || '';
+        if (id) return id;
+      }
+      var host = root.querySelector ? root.querySelector('[data-agy-touch-scroll-bound]') : null;
+      return host ? (host.getAttribute('data-agy-touch-scroll-bound') || '') : '';
+    }
+
+    function setNativeTermIme(active) {
+      try {
+        if (global.Android && typeof global.Android.setTerminalInputActive === 'function') {
+          global.Android.setTerminalInputActive(!!active);
+        }
+      } catch (e) {}
+    }
+
+    function hardenAllTermTextareas() {
+      var tas = doc.querySelectorAll ? doc.querySelectorAll('textarea.xterm-helper-textarea') : [];
+      for (var i = 0; i < tas.length; i++) {
+        hardenTermTextarea(tas[i]);
+      }
+    }
+
+    function installAndroidTermImeGuard() {
+      if (doc.__agyTermImeBound) return;
+      doc.__agyTermImeBound = true;
+
+      var blurTimer = 0;
+      doc.addEventListener('touchstart', function(ev) {
+        var t = ev.target;
+        if (t && t.closest && t.closest('[data-agy-term-xterm]')) {
+          if (blurTimer) {
+            clearTimeout(blurTimer);
+            blurTimer = 0;
+          }
+          setNativeTermIme(true);
+        }
+      }, { capture: true, passive: true });
+
+      doc.addEventListener('focusin', function(ev) {
+        var t = ev.target;
+        if (isXtermTextarea(t)) {
+          hardenTermTextarea(t);
+          if (blurTimer) {
+            clearTimeout(blurTimer);
+            blurTimer = 0;
+          }
+          setNativeTermIme(true);
+        } else if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) {
+          if (blurTimer) {
+            clearTimeout(blurTimer);
+            blurTimer = 0;
+          }
+          setNativeTermIme(false);
+        }
+      }, true);
+
+      doc.addEventListener('focusout', function(ev) {
+        if (!isXtermTextarea(ev.target)) return;
+        if (blurTimer) clearTimeout(blurTimer);
+        blurTimer = setTimeout(function() {
+          blurTimer = 0;
+          if (!isXtermTextarea(doc.activeElement)) {
+            setNativeTermIme(false);
+          }
+        }, 0);
+      }, true);
+
+      var ua = (global.navigator && global.navigator.userAgent) ? String(global.navigator.userAgent) : '';
+      var isAndroid = /Android/i.test(ua);
+      if (!isAndroid) return;
+
+      var imeStates = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+      function getImeState(ta) {
+        if (!imeStates) {
+          if (!ta.__agyImeState) {
+            ta.__agyImeState = {
+              composing: false,
+              sent: '',
+              lastCommitted: '',
+              suppressInputUntil: 0,
+              key8Pending: false,
+              key13Pending: false,
+              beforeDeletePending: false,
+              clearTimer: 0
+            };
+          }
+          return ta.__agyImeState;
+        }
+        var st = imeStates.get(ta);
+        if (!st) {
+          st = {
+            composing: false,
+            sent: '',
+            lastCommitted: '',
+            suppressInputUntil: 0,
+            key8Pending: false,
+            key13Pending: false,
+            beforeDeletePending: false,
+            clearTimer: 0
+          };
+          imeStates.set(ta, st);
+        }
+        return st;
+      }
+
+      function scheduleClear(ta, st) {
+        if (st.clearTimer) clearTimeout(st.clearTimer);
+        st.clearTimer = setTimeout(function() {
+          st.clearTimer = 0;
+          if (!st.composing) {
+            try { ta.value = ''; } catch (e) {}
+          }
+        }, 0);
+      }
+
+      doc.addEventListener('keydown', function(ev) {
+        var ta = ev.target;
+        if (!isXtermTextarea(ta)) return;
+        var termId = findTermIdForTextarea(ta);
+        if (!termId) return;
+        var st = getImeState(ta);
+        if (ev.keyCode === 8) {
+          st.key8Pending = true;
+          setTimeout(function() { st.key8Pending = false; }, 0);
+          return;
+        }
+        if (ev.keyCode === 13) {
+          st.key13Pending = true;
+          setTimeout(function() { st.key13Pending = false; }, 0);
+          return;
+        }
+        // Bypass xterm.js CompositionHelper._handleAnyTextareaChanges(), which
+        // corrupts or duplicates words on Android Gboard when Space commits or
+        // replaces text inside an uncleared helper textarea.
+        if (ev.keyCode === 229 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+          var reg = global.__agTermRegistry;
+          if (reg && reg[termId] && typeof reg[termId].send === 'function') {
+            ev.stopImmediatePropagation();
+          }
+        }
+      }, true);
+
+      doc.addEventListener('keyup', function(ev) {
+        var ta = ev.target;
+        if (!isXtermTextarea(ta)) return;
+        var st = getImeState(ta);
+        if (ev.keyCode === 8) st.key8Pending = false;
+        if (ev.keyCode === 13) st.key13Pending = false;
+      }, true);
+
+      doc.addEventListener('compositionstart', function(ev) {
+        var ta = ev.target;
+        if (!isXtermTextarea(ta)) return;
+        var termId = findTermIdForTextarea(ta);
+        var reg = global.__agTermRegistry;
+        if (!termId || !reg || !reg[termId] || typeof reg[termId].send !== 'function') return;
+        var st = getImeState(ta);
+        if (st.clearTimer) {
+          clearTimeout(st.clearTimer);
+          st.clearTimer = 0;
+        }
+        st.composing = true;
+        st.sent = '';
+        st.lastCommitted = '';
+        ev.stopImmediatePropagation();
+      }, true);
+
+      doc.addEventListener('compositionupdate', function(ev) {
+        var ta = ev.target;
+        if (!isXtermTextarea(ta)) return;
+        var termId = findTermIdForTextarea(ta);
+        if (!termId) return;
+        var st = getImeState(ta);
+        if (!st.composing) return;
+        var next = typeof ev.data === 'string' ? ev.data : '';
+        var diff = computeImeDiff(st.sent, next);
+        if (diff && sendRawToTerminal(termId, diff)) {
+          st.sent = next;
+        }
+        ev.stopImmediatePropagation();
+      }, true);
+
+      doc.addEventListener('compositionend', function(ev) {
+        var ta = ev.target;
+        if (!isXtermTextarea(ta)) return;
+        var termId = findTermIdForTextarea(ta);
+        if (!termId) return;
+        var st = getImeState(ta);
+        var finalText = typeof ev.data === 'string' ? ev.data : (ta.value || '');
+        var diff = computeImeDiff(st.sent, finalText);
+        st.composing = false;
+        st.sent = '';
+        st.lastCommitted = finalText;
+        st.suppressInputUntil = Date.now() + 80;
+        if (diff) {
+          sendRawToTerminal(termId, diff);
+        }
+        ev.stopImmediatePropagation();
+        scheduleClear(ta, st);
+      }, true);
+
+      doc.addEventListener('beforeinput', function(ev) {
+        var ta = ev.target;
+        if (!isXtermTextarea(ta)) return;
+        var termId = findTermIdForTextarea(ta);
+        if (!termId) return;
+        var st = getImeState(ta);
+        if (st.composing) return;
+        var it = ev.inputType || '';
+        if (it === 'deleteContentBackward') {
+          if (st.key8Pending) {
+            st.key8Pending = false;
+            st.beforeDeletePending = true;
+            setTimeout(function() { st.beforeDeletePending = false; }, 0);
+            ev.stopImmediatePropagation();
+            return;
+          }
+          if (sendRawToTerminal(termId, '\x7f')) {
+            st.beforeDeletePending = true;
+            setTimeout(function() { st.beforeDeletePending = false; }, 0);
+            if (ev.cancelable) ev.preventDefault();
+            ev.stopImmediatePropagation();
+            try { ta.value = ''; } catch (e) {}
+          }
+          return;
+        }
+        if (it === 'insertLineBreak' || it === 'insertParagraph') {
+          if (st.key13Pending) {
+            st.key13Pending = false;
+            ev.stopImmediatePropagation();
+            return;
+          }
+          if (sendRawToTerminal(termId, '\r')) {
+            st.lastCommitted = '\r';
+            st.suppressInputUntil = Date.now() + 40;
+            if (ev.cancelable) ev.preventDefault();
+            ev.stopImmediatePropagation();
+            try { ta.value = ''; } catch (e) {}
+          }
+        }
+      }, true);
+
+      doc.addEventListener('input', function(ev) {
+        var ta = ev.target;
+        if (!isXtermTextarea(ta)) return;
+        var termId = findTermIdForTextarea(ta);
+        if (!termId) return;
+        var st = getImeState(ta);
+        var it = ev.inputType || '';
+        if (it === 'insertFromPaste') {
+          scheduleClear(ta, st);
+          return;
+        }
+        if (st.composing) {
+          ev.stopImmediatePropagation();
+          return;
+        }
+        if (it === 'deleteContentBackward') {
+          ev.stopImmediatePropagation();
+          if (st.beforeDeletePending) {
+            st.beforeDeletePending = false;
+            return;
+          }
+          if (st.key8Pending) {
+            st.key8Pending = false;
+            return;
+          }
+          sendRawToTerminal(termId, '\x7f');
+          try { ta.value = ''; } catch (e) {}
+          return;
+        }
+        if (it === 'insertText' || it === 'insertReplacementText' || it === 'insertCompositionText') {
+          var data = typeof ev.data === 'string' ? ev.data : '';
+          var withinSuppress = Date.now() < st.suppressInputUntil;
+          if (withinSuppress) {
+            if (it === 'insertCompositionText' || !data || data === st.lastCommitted) {
+              ev.stopImmediatePropagation();
+              return;
+            }
+          }
+          if (data && sendRawToTerminal(termId, data)) {
+            st.lastCommitted = '';
+            ev.stopImmediatePropagation();
+            try { ta.value = ''; } catch (e) {}
+            return;
+          }
+          if (!data && ta.value) {
+            var fallback = ta.value;
+            if (sendRawToTerminal(termId, fallback)) {
+              st.lastCommitted = '';
+              ev.stopImmediatePropagation();
+              try { ta.value = ''; } catch (e) {}
+            }
+          }
+        }
+      }, true);
+    }
+
     function scanMounts() {
       var nodes = doc.querySelectorAll('[data-agy-term-extrakeys]');
       for (var i = 0; i < nodes.length; i++) {
         populateMount(nodes[i]);
       }
+      hardenAllTermTextareas();
     }
 
+    installAndroidTermImeGuard();
     if (doc.body) {
       scanMounts();
     } else {

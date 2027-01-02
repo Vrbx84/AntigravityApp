@@ -122,5 +122,114 @@ if grep -q 'REQUEST_IMPORT_CUSTOM_PLUGIN = 1006;' "$ROOT/app/src/main/java/com/a
     echo "FAIL: CustomImportManager.REQUEST_IMPORT_CUSTOM_PLUGIN still collides with REQUEST_NOTIFICATIONS (1006)" >&2
     exit 1
 fi
+if ! grep -q 'TYPE_TEXT_VARIATION_VISIBLE_PASSWORD' "$ROOT/app/src/main/java/com/agy/ui/webview/WebViewFactory.java"; then
+    echo "FAIL: WebViewFactory missing TYPE_TEXT_VARIATION_VISIBLE_PASSWORD for terminal IME" >&2
+    exit 1
+fi
+if ! grep -q 'setTerminalInputActive' "$ROOT/app/src/main/java/com/agy/ui/webview/AppHtmlInjector.java"; then
+    echo "FAIL: AppHtmlInjector does not expose setTerminalInputActive" >&2
+    exit 1
+fi
+
+echo "[tests] Testing Android terminal IME diff & composition sanitizer..."
+if command -v node >/dev/null 2>&1; then
+    node - "$ROOT/web/src/patches/web_optimizations/terminal-extrakeys.js" <<'JS'
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+const code = fs.readFileSync(process.argv[2], 'utf8');
+
+const listeners = {};
+const taAttrs = {};
+const termSent = [];
+const imeCalls = [];
+const ta = {
+  tagName: 'TEXTAREA',
+  value: '',
+  classList: { contains: c => c === 'xterm-helper-textarea' },
+  setAttribute: (k, v) => { taAttrs[k] = v; },
+  closest: sel => sel === '[data-testid="terminal-active"]' ? {
+    querySelector: s => s === '[data-agy-term-extrakeys]' ? {
+      getAttribute: a => a === 'data-agy-term-extrakeys' ? 'term-1' : ''
+    } : null
+  } : null,
+};
+const doc = {
+  body: null,
+  activeElement: ta,
+  head: { appendChild: () => {} },
+  documentElement: { appendChild: () => {} },
+  getElementById: () => ({}),
+  createElement: () => ({ setAttribute: () => {}, appendChild: () => {} }),
+  querySelectorAll: () => [],
+  addEventListener: (type, fn, opts) => {
+    (listeners[type] = listeners[type] || []).push(fn);
+  },
+};
+const sandbox = {
+  window: {
+    navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14)' },
+    __agTermRegistry: { 'term-1': { send: s => termSent.push(s), focus: () => {} } },
+    Android: { setTerminalInputActive: v => imeCalls.push(v) },
+  },
+  document: doc,
+  navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14)' },
+  setTimeout,
+  clearTimeout,
+  console,
+};
+vm.createContext(sandbox);
+vm.runInContext(code + '\ninstallTerminalExtraKeys(window, document);', sandbox);
+
+assert.strictEqual(sandbox.computeImeDiff('', 'l'), 'l');
+assert.strictEqual(sandbox.computeImeDiff('l', 'ls'), 's');
+assert.strictEqual(sandbox.computeImeDiff('ls', 'kg '), '\x7f\x7fkg ');
+assert.strictEqual(sandbox.computeImeDiff('hello', 'he'), '\x7f\x7f\x7f');
+assert.strictEqual(sandbox.computeImeDiff('a😀', 'a'), '\x7f');
+assert.strictEqual(sandbox.computeImeDiff('ab', 'ab'), '');
+
+function fire(type, props) {
+  let stopped = false, prevented = false;
+  const ev = Object.assign({
+    type, target: ta, cancelable: true,
+    stopImmediatePropagation: () => { stopped = true; },
+    preventDefault: () => { prevented = true; },
+  }, props);
+  for (const fn of (listeners[type] || [])) fn(ev);
+  return { stopped, prevented };
+}
+
+fire('focusin', {});
+assert.strictEqual(taAttrs.autocomplete, 'off');
+assert.strictEqual(taAttrs.autocapitalize, 'none');
+assert.strictEqual(taAttrs.spellcheck, 'false');
+assert.deepStrictEqual(imeCalls, [true]);
+
+// Simulate Android IME composition where Space mutates "ls" -> "kg" + duplicate input + real Space
+fire('keydown', { keyCode: 229 });
+fire('compositionstart', {});
+fire('compositionupdate', { data: 'l' });
+fire('compositionupdate', { data: 'ls' });
+fire('compositionend', { data: 'kg' });
+fire('input', { inputType: 'insertCompositionText', data: 'kg' });
+fire('input', { inputType: 'insertText', data: ' ' });
+assert.strictEqual(termSent.join(''), 'ls\x7f\x7fkg ');
+
+// Simulate single Backspace via keydown(8) + beforeinput + input (must emit 0 extra \x7f)
+termSent.length = 0;
+fire('keydown', { keyCode: 8 });
+fire('beforeinput', { inputType: 'deleteContentBackward' });
+fire('input', { inputType: 'deleteContentBackward' });
+assert.deepStrictEqual(termSent, []);
+
+// Simulate Backspace via keydown(229) + beforeinput + input (must emit exactly 1 \x7f)
+fire('keydown', { keyCode: 229 });
+fire('beforeinput', { inputType: 'deleteContentBackward' });
+fire('input', { inputType: 'deleteContentBackward' });
+assert.deepStrictEqual(termSent, ['\x7f']);
+
+console.log('terminal IME sanitizer OK');
+JS
+fi
 
 echo "[tests] ALL UNIT & REGRESSION CHECKS PASSED"
