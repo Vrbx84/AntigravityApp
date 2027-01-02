@@ -281,6 +281,7 @@ public class MainActivity extends Activity
             com.agy.voice.NativeVoiceAudioEngine.getInstance(this).detachWebView(wv);
             com.agy.update.AppUpdateManager.getInstance(this).detachWebView(wv);
             com.agy.backup.BackupManager.getInstance(this).detachWebView(wv);
+            com.agy.bridge.CustomImportManager.getInstance(this).detachWebView(wv);
             if (byomOverlay != null) {
                 byomOverlay.destroy();
                 byomOverlay = null;
@@ -510,6 +511,7 @@ public class MainActivity extends Activity
         com.agy.voice.NativeVoiceAudioEngine.getInstance(this).detachWebView(wv);
         com.agy.update.AppUpdateManager.getInstance(this).detachWebView(wv);
         com.agy.backup.BackupManager.getInstance(this).detachWebView(wv);
+        com.agy.bridge.CustomImportManager.getInstance(this).detachWebView(wv);
         AppLifecycle.destroy(handler);
         destroyWebViewQuietly(wv);
         if (splash != null) {

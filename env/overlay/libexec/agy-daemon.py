@@ -427,21 +427,6 @@ def cmd_add(args):
             "run_at": time.time() + delay_sec,
             "delay_sec": delay_sec
         }
-    elif args.interval:
-        interval_sec = parse_duration(args.interval)
-        trigger = {
-            "type": "interval",
-            "interval_sec": interval_sec,
-            "last_run": time.time()
-        }
-    elif args.cron:
-        if len(args.cron.split()) != 5:
-            print("[agy-daemon] error: --cron expects a 5-field cron expression (e.g. '0 3 * * *')")
-            sys.exit(1)
-        trigger = {
-            "type": "cron",
-            "cron": args.cron.strip()
-        }
     elif args.github_pr:
         trigger = {
             "type": "github_pr",
@@ -470,6 +455,21 @@ def cmd_add(args):
         trigger = {
             "type": "webhook",
             "port": int(args.webhook_port)
+        }
+    elif args.interval:
+        interval_sec = parse_duration(args.interval)
+        trigger = {
+            "type": "interval",
+            "interval_sec": interval_sec,
+            "last_run": time.time()
+        }
+    elif args.cron:
+        if len(args.cron.split()) != 5:
+            print("[agy-daemon] error: --cron expects a 5-field cron expression (e.g. '0 3 * * *')")
+            sys.exit(1)
+        trigger = {
+            "type": "cron",
+            "cron": args.cron.strip()
         }
     else:
         print("[agy-daemon] error: specify trigger (--delay, --interval, --cron, --github-pr, --github-issue, --watch-file, --battery-below, or --webhook-port)")
@@ -570,7 +570,13 @@ def main():
         cmd_list(args)
     elif args.subcommand == "status":
         if os.path.isfile(PID_FILE):
-            print(f"Daemon PID file exists: {PID_FILE}")
+            try:
+                with open(PID_FILE, "r") as f:
+                    pid = int(f.read().strip())
+                os.kill(pid, 0)
+                print(f"Daemon running (PID: {pid}): {PID_FILE}")
+            except (ValueError, OSError):
+                print("Daemon not currently running (stale PID file).")
         else:
             print("Daemon not currently running.")
     else:

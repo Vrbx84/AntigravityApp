@@ -48,7 +48,7 @@ public final class ShellBridgeInstaller {
     /** Records which prefix the bulk bridges were generated for. Bump when the
      *  bridge script format changes so a warm launch regenerates them once. */
     private static final String BRIDGE_MARKER = ".agy-bridges";
-    private static final int BRIDGE_FORMAT = 13;
+    private static final int BRIDGE_FORMAT = 14;
 
     private ShellBridgeInstaller() {
     }
@@ -74,6 +74,156 @@ public final class ShellBridgeInstaller {
                 + "export TZ=\"${TZ:-UTC}\"\n";
     }
 
+    /**
+     * Exports Termux-exec runtime path variables using pure POSIX parameter
+     * expansion so libtermux-exec.so resolves the real prefix even on package
+     * names longer than 31 bytes (e.g. com.alam.antigravity) where in-place
+     * ELF prefix patching cannot fit.
+     */
+    private static String buildTermuxEnvSnippet() {
+        return "_agy_files=\"${PREFIX%/*}\"\n"
+                + "_agy_data_dir=\"${_agy_files%/*}\"\n"
+                + "export TERMUX__PREFIX=\"$PREFIX\"\n"
+                + "export TERMUX__ROOTFS=\"/\"\n"
+                + "export TERMUX_APP__DATA_DIR=\"$_agy_data_dir\"\n"
+                + "export TERMUX_APP__LEGACY_DATA_DIR=\"$_agy_data_dir\"\n"
+                + "unset _agy_files _agy_data_dir\n";
+    }
+
+    /**
+     * Sets TLS CA bundle defaults only when unset or unreadable so BYOM's
+     * combined ca-bundle.pem (exported by CoreEnvironment) is preserved.
+     */
+    private static String buildCertEnvSnippet() {
+        return "export OPENSSL_CONF=\"${OPENSSL_CONF:-$PREFIX/etc/tls/openssl.cnf}\"\n"
+                + "if [ -z \"${SSL_CERT_FILE:-}\" ] || [ ! -r \"${SSL_CERT_FILE:-}\" ]; then\n"
+                + "  export SSL_CERT_FILE=\"$PREFIX/etc/tls/cert.pem\"\n"
+                + "fi\n"
+                + "if [ -z \"${CURL_CA_BUNDLE:-}\" ] || [ ! -r \"${CURL_CA_BUNDLE:-}\" ]; then\n"
+                + "  export CURL_CA_BUNDLE=\"$SSL_CERT_FILE\"\n"
+                + "fi\n"
+                + "if [ -z \"${GIT_SSL_CAINFO:-}\" ] || [ ! -r \"${GIT_SSL_CAINFO:-}\" ]; then\n"
+                + "  export GIT_SSL_CAINFO=\"$SSL_CERT_FILE\"\n"
+                + "fi\n";
+    }
+
+    /**
+     * Builds PATH using pure POSIX parameter expansion while preserving any
+     * plugin_cli_shims entries inherited from language_server.
+     */
+    private static String buildPathSnippet(String rbin) {
+        return "_agy_shim_path=\"\"\n"
+                + "_agy_rest=\"${PATH:-}\"\n"
+                + "while [ -n \"$_agy_rest\" ]; do\n"
+                + "  case \"$_agy_rest\" in\n"
+                + "    *:*) _agy_p=\"${_agy_rest%%:*}\"; _agy_rest=\"${_agy_rest#*:}\" ;;\n"
+                + "    *) _agy_p=\"$_agy_rest\"; _agy_rest=\"\" ;;\n"
+                + "  esac\n"
+                + "  case \"$_agy_p\" in\n"
+                + "    *plugin_cli_shims*) _agy_shim_path=\"${_agy_shim_path:+$_agy_shim_path:}$_agy_p\" ;;\n"
+                + "  esac\n"
+                + "done\n"
+                + "export PATH=\"${_agy_shim_path:+$_agy_shim_path:}$PREFIX/bin:" + (rbin != null && !rbin.isEmpty() ? rbin + ":" : "") + "$HOME/.gemini/antigravity-app/bin:$HOME/.local/bin:/system/bin\"\n"
+                + "unset _agy_shim_path _agy_rest _agy_p\n";
+    }
+
+    /**
+     * Pure POSIX /system/bin/sh argument normalizer for bash invocations.
+     * Strips login flags (-l / --login) and splits combined short flags like
+     * -ilc / -lic / -ic / -lc only before --, -c, or the first non-option
+     * argument so script/command arguments containing -l are never dropped.
+     */
+    private static String buildBashArgNormalizer(boolean forFallbackMksh) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("  _HAS_RC=0\n");
+        sb.append("  _HAS_C=0\n");
+        sb.append("  _END_OPTS=0\n");
+        sb.append("  _SKIP_NEXT=0\n");
+        sb.append("  _N=$#\n");
+        sb.append("  _I=0\n");
+        sb.append("  while [ \"$_I\" -lt \"$_N\" ]; do\n");
+        sb.append("    _a=\"$1\"\n");
+        sb.append("    shift\n");
+        sb.append("    _I=$((_I + 1))\n");
+        sb.append("    if [ \"$_SKIP_NEXT\" = \"1\" ]; then\n");
+        sb.append("      _SKIP_NEXT=0\n");
+        if (!forFallbackMksh) {
+            sb.append("      set -- \"$@\" \"$_a\"\n");
+        }
+        sb.append("      continue\n");
+        sb.append("    fi\n");
+        sb.append("    if [ \"$_END_OPTS\" = \"1\" ]; then\n");
+        sb.append("      set -- \"$@\" \"$_a\"\n");
+        sb.append("      continue\n");
+        sb.append("    fi\n");
+        sb.append("    case \"$_a\" in\n");
+        sb.append("      --)\n");
+        sb.append("        _END_OPTS=1\n");
+        sb.append("        set -- \"$@\" \"$_a\"\n");
+        sb.append("        ;;\n");
+        sb.append("      -l|--login)\n");
+        sb.append("        ;;\n");
+        sb.append("      --noprofile|--norc)\n");
+        sb.append("        _HAS_RC=1\n");
+        if (!forFallbackMksh) {
+            sb.append("        set -- \"$@\" \"$_a\"\n");
+        }
+        sb.append("        ;;\n");
+        sb.append("      --rcfile|--init-file)\n");
+        sb.append("        _HAS_RC=1\n");
+        sb.append("        _SKIP_NEXT=1\n");
+        if (!forFallbackMksh) {
+            sb.append("        set -- \"$@\" \"$_a\"\n");
+        }
+        sb.append("        ;;\n");
+        sb.append("      --rcfile=*|--init-file=*)\n");
+        sb.append("        _HAS_RC=1\n");
+        if (!forFallbackMksh) {
+            sb.append("        set -- \"$@\" \"$_a\"\n");
+        }
+        sb.append("        ;;\n");
+        sb.append("      --*)\n");
+        if (!forFallbackMksh) {
+            sb.append("        set -- \"$@\" \"$_a\"\n");
+        } else {
+            sb.append("        _END_OPTS=1\n");
+            sb.append("        set -- \"$@\" \"$_a\"\n");
+        }
+        sb.append("        ;;\n");
+        sb.append("      -?*)\n");
+        sb.append("        _fl=\"${_a#-}\"\n");
+        sb.append("        _kept=\"\"\n");
+        sb.append("        _valid=1\n");
+        sb.append("        _tok_has_c=0\n");
+        sb.append("        _tok_end=0\n");
+        sb.append("        _rem=\"$_fl\"\n");
+        sb.append("        while [ -n \"$_rem\" ]; do\n");
+        sb.append("          _ch=\"${_rem%\"${_rem#?}\"}\"\n");
+        sb.append("          _rem=\"${_rem#?}\"\n");
+        sb.append("          case \"$_ch\" in\n");
+        sb.append("            l) ;;\n");
+        sb.append("            c) _tok_has_c=1; _tok_end=1; _kept=\"${_kept}c\" ;;\n");
+        sb.append("            i|s|e|u|x|v|f|n|r|h|a|b|C|E|H|k|m|p|P|T|B) _kept=\"${_kept}${_ch}\" ;;\n");
+        sb.append("            *) _valid=0; break ;;\n");
+        sb.append("          esac\n");
+        sb.append("        done\n");
+        sb.append("        if [ \"$_valid\" = \"1\" ]; then\n");
+        sb.append("          [ \"$_tok_has_c\" = \"1\" ] && _HAS_C=1\n");
+        sb.append("          [ \"$_tok_end\" = \"1\" ] && _END_OPTS=1\n");
+        sb.append("          [ -n \"$_kept\" ] && set -- \"$@\" \"-$_kept\"\n");
+        sb.append("        else\n");
+        sb.append("          set -- \"$@\" \"$_a\"\n");
+        sb.append("        fi\n");
+        sb.append("        ;;\n");
+        sb.append("      *)\n");
+        sb.append("        _END_OPTS=1\n");
+        sb.append("        set -- \"$@\" \"$_a\"\n");
+        sb.append("        ;;\n");
+        sb.append("    esac\n");
+        sb.append("  done\n");
+        return sb.toString();
+    }
+
     public static synchronized void installFallbackBridges(File bin) {
         installFallbackBridges(bin, null);
     }
@@ -91,6 +241,8 @@ public final class ShellBridgeInstaller {
             return;
         }
         String fallbackShell = "#!/system/bin/sh\n"
+                + "# AGY fallback shell bridge (used before $PREFIX/bin/bash is extracted)\n"
+                + buildBashArgNormalizer(true)
                 + "exec /system/bin/sh \"$@\"\n";
         // Always guarantee bash and sh exist immediately
         File bash = new File(bin, "bash");
@@ -120,12 +272,11 @@ public final class ShellBridgeInstaller {
                 + "export ANTIGRAVITY_APP_DATA_DIR=\"$HOME/.gemini/antigravity-app\"\n"
                 + "export TMPDIR=\"$PREFIX/tmp\"\n"
                 + buildTzExportSnippet()
+                + buildTermuxEnvSnippet()
                 + buildLdPreloadSnippet()
                 + "export LD_LIBRARY_PATH=\"$PREFIX/lib\"\n"
-                + "export PATH=\"$PREFIX/bin:" + rbin + ":$HOME/.gemini/antigravity-app/bin:$HOME/.local/bin:/system/bin\"\n"
-                + "export OPENSSL_CONF=\"$PREFIX/etc/tls/openssl.cnf\"\n"
-                + "export SSL_CERT_FILE=\"$PREFIX/etc/tls/cert.pem\"\n"
-                + "export CURL_CA_BUNDLE=\"$PREFIX/etc/tls/cert.pem\"\n"
+                + buildPathSnippet(rbin)
+                + buildCertEnvSnippet()
                 + "if [ -x \"$PREFIX/bin/node\" ]; then\n"
                 + "  exec \"$PREFIX/bin/node\" \"$@\"\n"
                 + "fi\n"
@@ -674,40 +825,60 @@ public final class ShellBridgeInstaller {
             String rbin = runtimeBinDir != null ? runtimeBinDir.getAbsolutePath() : "";
             String chromePath = runtimeBinDir != null
                     ? ShellQuote.quote(new File(runtimeBinDir, "chrome").getAbsolutePath()) : "\"chrome\"";
-            String rc = "# Antigravity Terminal Environment\n"
+            String rcHeader = "# Antigravity Terminal Environment\n";
+            String rc = rcHeader
                     + "export PREFIX=" + p + "\n"
                     + "export ANTIGRAVITY_APP_DATA_DIR=\"$HOME/.gemini/antigravity-app\"\n"
                     + "export TMPDIR=\"$PREFIX/tmp\"\n"
-                    + "export TERM=\"xterm-256color\"\n"
-                    + "export LANG=\"C.UTF-8\"\n"
-                    + "export LC_ALL=\"C.UTF-8\"\n"
+                    + "export TERM=\"${TERM:-xterm-256color}\"\n"
+                    + "export LANG=\"${LANG:-C.UTF-8}\"\n"
+                    + "export LC_ALL=\"${LC_ALL:-C.UTF-8}\"\n"
                     + buildTzExportSnippet()
+                    + buildTermuxEnvSnippet()
                     + "export LD_LIBRARY_PATH=\"$PREFIX/lib\"\n"
                     + buildLdPreloadSnippet()
-                    + "export PATH=\"$PREFIX/bin:" + rbin + ":$HOME/.gemini/antigravity-app/bin:$HOME/.local/bin:/system/bin\"\n"
+                    + buildPathSnippet(rbin)
                     + "export CHROME_PATH=" + chromePath + "\n"
                     + "export PUPPETEER_EXECUTABLE_PATH=" + chromePath + "\n"
-                    + "export OPENSSL_CONF=\"$PREFIX/etc/tls/openssl.cnf\"\n"
-                    + "export SSL_CERT_FILE=\"$PREFIX/etc/tls/cert.pem\"\n"
-                    + "export CURL_CA_BUNDLE=\"$PREFIX/etc/tls/cert.pem\"\n"
+                    + buildCertEnvSnippet()
                     + "export JDK_JAVA_OPTIONS=\"-Duser.home=$HOME -Djava.io.tmpdir=$PREFIX/tmp\"\n"
                     + "PS1='\\[\\033[01;32m\\]agy\\[\\033[00m\\]:\\[\\033[01;34m\\]\\w\\[\\033[00m\\]\\$ '\n";
             writeScript(new File(etcDir, "agy.bashrc"), rc);
-            writeScript(new File(etcDir, "profile"), rc);
             writeScript(new File(etcDir, "bash.bashrc"), rc);
+            // Preserve env/overlay/etc/profile (which sources profile.d/*.sh) when present.
+            File etcProfile = new File(etcDir, "profile");
+            if (!etcProfile.isFile() || etcProfile.length() == 0) {
+                writeScript(etcProfile, rc);
+            }
             File homeDir = prefix.getParentFile();
             if (homeDir != null && homeDir.isDirectory()) {
-                writeScript(new File(homeDir, ".bashrc"), rc);
-                writeScript(new File(homeDir, ".profile"), rc);
+                writeIfMissingOrManaged(new File(homeDir, ".bashrc"), rcHeader, rc);
+                writeIfMissingOrManaged(new File(homeDir, ".profile"), rcHeader, rc);
                 File ws = new File(homeDir, "workspace");
                 if (ws.isDirectory()) {
-                    writeScript(new File(ws, ".bashrc"), rc);
-                    writeScript(new File(ws, ".profile"), rc);
+                    writeIfMissingOrManaged(new File(ws, ".bashrc"), rcHeader, rc);
+                    writeIfMissingOrManaged(new File(ws, ".profile"), rcHeader, rc);
                 }
             }
         } catch (Throwable t) {
             Log.w(TAG, "writeAgyBashrc notice: " + t.getMessage());
         }
+    }
+
+    private static void writeIfMissingOrManaged(File target, String header, String content) {
+        if (target.isFile() && target.length() > 0) {
+            try (InputStream in = new FileInputStream(target)) {
+                byte[] buf = new byte[header.length()];
+                int n = in.read(buf);
+                String first = n > 0 ? new String(buf, 0, n, Charset.forName("UTF-8")) : "";
+                if (!header.equals(first)) {
+                    return;
+                }
+            } catch (IOException ignored) {
+                return;
+            }
+        }
+        writeScript(target, content);
     }
 
     /**
@@ -801,14 +972,14 @@ public final class ShellBridgeInstaller {
                         + "export HOME=" + h + "\n"
                         + "export ANTIGRAVITY_APP_DATA_DIR=\"$HOME/.gemini/antigravity-app\"\n"
                         + "export TMPDIR=\"$PREFIX/tmp\"\n"
+                        + buildTzExportSnippet()
+                        + buildTermuxEnvSnippet()
                         + buildLdPreloadSnippet()
                         + "export LD_LIBRARY_PATH=\"$PREFIX/lib\"\n"
-                        + "export PATH=\"$PREFIX/bin:" + rbin + ":$HOME/.gemini/antigravity-app/bin:$HOME/.local/bin:/system/bin\"\n"
+                        + buildPathSnippet(rbin)
                         + "export CHROME_PATH=" + chromePath + "\n"
                         + "export PUPPETEER_EXECUTABLE_PATH=" + chromePath + "\n"
-                        + "export OPENSSL_CONF=\"$PREFIX/etc/tls/openssl.cnf\"\n"
-                        + "export SSL_CERT_FILE=\"$PREFIX/etc/tls/cert.pem\"\n"
-                        + "export CURL_CA_BUNDLE=\"$PREFIX/etc/tls/cert.pem\"\n"
+                        + buildCertEnvSnippet()
                         + "NPM_CLI=\"$PREFIX/lib/node_modules/npm/bin/" + cliJs + "\"\n"
                         + "if [ ! -f \"$NPM_CLI\" ] && [ -x \"$PREFIX/bin/node\" ] && [ -x \"$PREFIX/bin/curl\" ]; then\n"
                         + "  \"$PREFIX/bin/mkdir\" -p \"$PREFIX/lib/node_modules/npm\" \"$PREFIX/tmp\" 2>/dev/null || true\n"
@@ -875,34 +1046,20 @@ public final class ShellBridgeInstaller {
         sb.append("export ANTIGRAVITY_APP_DATA_DIR=\"$HOME/.gemini/antigravity-app\"\n");
         sb.append("export TMPDIR=\"$PREFIX/tmp\"\n");
         sb.append("export JDK_JAVA_OPTIONS=\"-Duser.home=$HOME -Djava.io.tmpdir=$PREFIX/tmp\"\n");
-        sb.append("export TERM=\"xterm-256color\"\n");
+        sb.append("export TERM=\"${TERM:-xterm-256color}\"\n");
+        sb.append("export LANG=\"${LANG:-C.UTF-8}\"\n");
+        sb.append("export LC_ALL=\"${LC_ALL:-C.UTF-8}\"\n");
+        sb.append(buildTzExportSnippet());
+        sb.append(buildTermuxEnvSnippet());
         sb.append(buildLdPreloadSnippet());
         sb.append("export LD_LIBRARY_PATH=\"$PREFIX/lib\"\n");
-        sb.append("export PATH=\"$PREFIX/bin:").append(rbin).append(":$HOME/.gemini/antigravity-app/bin:$HOME/.local/bin:/system/bin\"\n");
+        sb.append(buildPathSnippet(rbin));
         sb.append("export CHROME_PATH=").append(chromePath).append('\n');
         sb.append("export PUPPETEER_EXECUTABLE_PATH=").append(chromePath).append('\n');
-        sb.append("export OPENSSL_CONF=\"$PREFIX/etc/tls/openssl.cnf\"\n");
-        sb.append("export SSL_CERT_FILE=\"$PREFIX/etc/tls/cert.pem\"\n");
-        sb.append("export CURL_CA_BUNDLE=\"$PREFIX/etc/tls/cert.pem\"\n");
+        sb.append(buildCertEnvSnippet());
         if ("bash".equals(target)) {
             sb.append("if [ -x \"$PREFIX/bin/bash\" ]; then\n");
-            sb.append("  _HAS_RC=0\n");
-            sb.append("  _HAS_C=0\n");
-            sb.append("  for _a in \"$@\"; do\n");
-            sb.append("    case \"$_a\" in\n");
-            sb.append("      --rcfile*|--init-file*|--norc) _HAS_RC=1 ;;\n");
-            sb.append("      -c|-lc|-cl) _HAS_C=1 ;;\n");
-            sb.append("    esac\n");
-            sb.append("  done\n");
-            sb.append("  for _a in \"$@\"; do\n");
-            sb.append("    shift\n");
-            sb.append("    case \"$_a\" in\n");
-            sb.append("      -l|--login) ;;\n");
-            sb.append("      -lc|-cl) set -- \"$@\" \"-c\" ;;\n");
-            sb.append("      -il|-li) set -- \"$@\" \"-i\" ;;\n");
-            sb.append("      *) set -- \"$@\" \"$_a\" ;;\n");
-            sb.append("    esac\n");
-            sb.append("  done\n");
+            sb.append(buildBashArgNormalizer(false));
             sb.append("  if [ \"$_HAS_C\" = \"1\" ] || [ \"$_HAS_RC\" = \"1\" ]; then\n");
             sb.append("    exec \"$PREFIX/bin/bash\" --noprofile \"$@\"\n");
             sb.append("  else\n");
