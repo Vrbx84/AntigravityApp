@@ -36,6 +36,8 @@ public final class AndroidBridge {
     private final String nativeBindingName;
     private final byte[] authTokenBytes;
     private final String authTokenHex;
+    private volatile boolean terminalInputActive;
+    private java.lang.ref.WeakReference<android.webkit.WebView> webViewRef = new java.lang.ref.WeakReference<>(null);
 
     public AndroidBridge(Context context, RuntimeManager runtime,
                          ShizukuBridge shizuku, OAuthManager oauth,
@@ -579,5 +581,38 @@ public final class AndroidBridge {
         com.agy.core.CoreServerService.refreshNotification();
         com.agy.core.CoreServerService.notifyPowerStateChanged();
         return true;
+    }
+
+    public void attachWebView(android.webkit.WebView webView) {
+        this.webViewRef = new java.lang.ref.WeakReference<>(webView);
+        this.terminalInputActive = false;
+    }
+
+    public boolean isTerminalInputActive() {
+        return terminalInputActive;
+    }
+
+    @JavascriptInterface
+    public void setTerminalInputActiveAuth(String authToken, boolean active) {
+        if (!isAuthorized(authToken)) return;
+        boolean prev = this.terminalInputActive;
+        this.terminalInputActive = active;
+        if (prev == active) return;
+        final android.webkit.WebView wv = this.webViewRef.get();
+        if (wv == null) return;
+        wv.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    android.view.inputmethod.InputMethodManager imm =
+                            (android.view.inputmethod.InputMethodManager) wv.getContext()
+                                    .getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm != null && imm.isActive(wv)) {
+                        imm.restartInput(wv);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        });
     }
 }
